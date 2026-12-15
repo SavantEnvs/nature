@@ -5,6 +5,7 @@ import syscall
 fn main():void! {
     var ch = chan<signal.sig_t>.new(1)
     signal.notify(ch, syscall.SIGTERM, syscall.SIGUSR1, syscall.SIGUSR2, syscall.SIGINT)
+    println('ready')
 
     for sig in ch {
         println('received signal: ', sig)
