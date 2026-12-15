@@ -105,7 +105,9 @@ jobs:
       - name: Build Project
         uses: threeal/cmake-action@v2.1.0
         with:
-          c-compiler: ${{ matrix.c-compiler }}
+          # the tests that include runtime headers (test_gc_write_barrier) must see the struct layouts of the
+          # musl libruntime.a: glibc's pthread_mutex_t is 48 bytes on aarch64 and musl's 40, like Test Local
+          c-compiler: ${{ contains(matrix.target, 'linux') && 'musl-gcc' || 'clang' }}
           build-dir: build-release
           options: |
             CMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}
