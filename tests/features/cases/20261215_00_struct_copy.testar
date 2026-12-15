@@ -1,0 +1,853 @@
+=== test_sizes
+--- main.n
+type s63_t = struct {
+    [u8;63] b
+}
+
+// the copy target sits between two guards, a copy that writes past its 63 bytes changes one of them
+type h63_t = struct {
+    [u8;8] head
+    s63_t v
+    [u8;8] tail
+}
+
+fn fill63(int seed):s63_t {
+    var s = s63_t{}
+    for int i = 0; i < 63; i += 1 {
+        s.b[i] = ((seed + i * 7) % 251) as u8
+    }
+    return s
+}
+
+fn same63(s63_t s, int seed):bool {
+    for int i = 0; i < 63; i += 1 {
+        if s.b[i] != ((seed + i * 7) % 251) as u8 {
+            return false
+        }
+    }
+    return true
+}
+
+fn guard63(h63_t h):bool {
+    for int i = 0; i < 8; i += 1 {
+        if h.head[i] != 0xa5 as u8 || h.tail[i] != 0x5a as u8 {
+            return false
+        }
+    }
+    return true
+}
+
+fn test63() {
+    var a = fill63(1)
+    assert(same63(a, 1))
+    var b = a
+    assert(same63(b, 1))
+    b = fill63(2)
+    assert(same63(b, 2) && same63(a, 1))
+    b = b
+    assert(same63(b, 2))
+
+    var h = new h63_t()
+    var l = h63_t{}
+    for int i = 0; i < 8; i += 1 {
+        h.head[i] = 0xa5 as u8
+        h.tail[i] = 0x5a as u8
+        l.head[i] = 0xa5 as u8
+        l.tail[i] = 0x5a as u8
+    }
+    h.v = a
+    l.v = b
+    assert(same63(h.v, 1) && guard63(*h))
+    assert(same63(l.v, 2) && guard63(l))
+    l.v = h.v
+    assert(same63(l.v, 1) && guard63(l))
+
+    [s63_t;3] arr = [fill63(3), fill63(4), fill63(5)]
+    arr[1] = a
+    assert(same63(arr[0], 3) && same63(arr[1], 1) && same63(arr[2], 5))
+    println('size 63 ok')
+}
+
+type s64_t = struct {
+    [u8;64] b
+}
+
+// the copy target sits between two guards, a copy that writes past its 64 bytes changes one of them
+type h64_t = struct {
+    [u8;8] head
+    s64_t v
+    [u8;8] tail
+}
+
+fn fill64(int seed):s64_t {
+    var s = s64_t{}
+    for int i = 0; i < 64; i += 1 {
+        s.b[i] = ((seed + i * 7) % 251) as u8
+    }
+    return s
+}
+
+fn same64(s64_t s, int seed):bool {
+    for int i = 0; i < 64; i += 1 {
+        if s.b[i] != ((seed + i * 7) % 251) as u8 {
+            return false
+        }
+    }
+    return true
+}
+
+fn guard64(h64_t h):bool {
+    for int i = 0; i < 8; i += 1 {
+        if h.head[i] != 0xa5 as u8 || h.tail[i] != 0x5a as u8 {
+            return false
+        }
+    }
+    return true
+}
+
+fn test64() {
+    var a = fill64(1)
+    assert(same64(a, 1))
+    var b = a
+    assert(same64(b, 1))
+    b = fill64(2)
+    assert(same64(b, 2) && same64(a, 1))
+    b = b
+    assert(same64(b, 2))
+
+    var h = new h64_t()
+    var l = h64_t{}
+    for int i = 0; i < 8; i += 1 {
+        h.head[i] = 0xa5 as u8
+        h.tail[i] = 0x5a as u8
+        l.head[i] = 0xa5 as u8
+        l.tail[i] = 0x5a as u8
+    }
+    h.v = a
+    l.v = b
+    assert(same64(h.v, 1) && guard64(*h))
+    assert(same64(l.v, 2) && guard64(l))
+    l.v = h.v
+    assert(same64(l.v, 1) && guard64(l))
+
+    [s64_t;3] arr = [fill64(3), fill64(4), fill64(5)]
+    arr[1] = a
+    assert(same64(arr[0], 3) && same64(arr[1], 1) && same64(arr[2], 5))
+    println('size 64 ok')
+}
+
+type s65_t = struct {
+    [u8;65] b
+}
+
+// the copy target sits between two guards, a copy that writes past its 65 bytes changes one of them
+type h65_t = struct {
+    [u8;8] head
+    s65_t v
+    [u8;8] tail
+}
+
+fn fill65(int seed):s65_t {
+    var s = s65_t{}
+    for int i = 0; i < 65; i += 1 {
+        s.b[i] = ((seed + i * 7) % 251) as u8
+    }
+    return s
+}
+
+fn same65(s65_t s, int seed):bool {
+    for int i = 0; i < 65; i += 1 {
+        if s.b[i] != ((seed + i * 7) % 251) as u8 {
+            return false
+        }
+    }
+    return true
+}
+
+fn guard65(h65_t h):bool {
+    for int i = 0; i < 8; i += 1 {
+        if h.head[i] != 0xa5 as u8 || h.tail[i] != 0x5a as u8 {
+            return false
+        }
+    }
+    return true
+}
+
+fn test65() {
+    var a = fill65(1)
+    assert(same65(a, 1))
+    var b = a
+    assert(same65(b, 1))
+    b = fill65(2)
+    assert(same65(b, 2) && same65(a, 1))
+    b = b
+    assert(same65(b, 2))
+
+    var h = new h65_t()
+    var l = h65_t{}
+    for int i = 0; i < 8; i += 1 {
+        h.head[i] = 0xa5 as u8
+        h.tail[i] = 0x5a as u8
+        l.head[i] = 0xa5 as u8
+        l.tail[i] = 0x5a as u8
+    }
+    h.v = a
+    l.v = b
+    assert(same65(h.v, 1) && guard65(*h))
+    assert(same65(l.v, 2) && guard65(l))
+    l.v = h.v
+    assert(same65(l.v, 1) && guard65(l))
+
+    [s65_t;3] arr = [fill65(3), fill65(4), fill65(5)]
+    arr[1] = a
+    assert(same65(arr[0], 3) && same65(arr[1], 1) && same65(arr[2], 5))
+    println('size 65 ok')
+}
+
+type s80_t = struct {
+    [u8;80] b
+}
+
+// the copy target sits between two guards, a copy that writes past its 80 bytes changes one of them
+type h80_t = struct {
+    [u8;8] head
+    s80_t v
+    [u8;8] tail
+}
+
+fn fill80(int seed):s80_t {
+    var s = s80_t{}
+    for int i = 0; i < 80; i += 1 {
+        s.b[i] = ((seed + i * 7) % 251) as u8
+    }
+    return s
+}
+
+fn same80(s80_t s, int seed):bool {
+    for int i = 0; i < 80; i += 1 {
+        if s.b[i] != ((seed + i * 7) % 251) as u8 {
+            return false
+        }
+    }
+    return true
+}
+
+fn guard80(h80_t h):bool {
+    for int i = 0; i < 8; i += 1 {
+        if h.head[i] != 0xa5 as u8 || h.tail[i] != 0x5a as u8 {
+            return false
+        }
+    }
+    return true
+}
+
+fn test80() {
+    var a = fill80(1)
+    assert(same80(a, 1))
+    var b = a
+    assert(same80(b, 1))
+    b = fill80(2)
+    assert(same80(b, 2) && same80(a, 1))
+    b = b
+    assert(same80(b, 2))
+
+    var h = new h80_t()
+    var l = h80_t{}
+    for int i = 0; i < 8; i += 1 {
+        h.head[i] = 0xa5 as u8
+        h.tail[i] = 0x5a as u8
+        l.head[i] = 0xa5 as u8
+        l.tail[i] = 0x5a as u8
+    }
+    h.v = a
+    l.v = b
+    assert(same80(h.v, 1) && guard80(*h))
+    assert(same80(l.v, 2) && guard80(l))
+    l.v = h.v
+    assert(same80(l.v, 1) && guard80(l))
+
+    [s80_t;3] arr = [fill80(3), fill80(4), fill80(5)]
+    arr[1] = a
+    assert(same80(arr[0], 3) && same80(arr[1], 1) && same80(arr[2], 5))
+    println('size 80 ok')
+}
+
+type s255_t = struct {
+    [u8;255] b
+}
+
+// the copy target sits between two guards, a copy that writes past its 255 bytes changes one of them
+type h255_t = struct {
+    [u8;8] head
+    s255_t v
+    [u8;8] tail
+}
+
+fn fill255(int seed):s255_t {
+    var s = s255_t{}
+    for int i = 0; i < 255; i += 1 {
+        s.b[i] = ((seed + i * 7) % 251) as u8
+    }
+    return s
+}
+
+fn same255(s255_t s, int seed):bool {
+    for int i = 0; i < 255; i += 1 {
+        if s.b[i] != ((seed + i * 7) % 251) as u8 {
+            return false
+        }
+    }
+    return true
+}
+
+fn guard255(h255_t h):bool {
+    for int i = 0; i < 8; i += 1 {
+        if h.head[i] != 0xa5 as u8 || h.tail[i] != 0x5a as u8 {
+            return false
+        }
+    }
+    return true
+}
+
+fn test255() {
+    var a = fill255(1)
+    assert(same255(a, 1))
+    var b = a
+    assert(same255(b, 1))
+    b = fill255(2)
+    assert(same255(b, 2) && same255(a, 1))
+    b = b
+    assert(same255(b, 2))
+
+    var h = new h255_t()
+    var l = h255_t{}
+    for int i = 0; i < 8; i += 1 {
+        h.head[i] = 0xa5 as u8
+        h.tail[i] = 0x5a as u8
+        l.head[i] = 0xa5 as u8
+        l.tail[i] = 0x5a as u8
+    }
+    h.v = a
+    l.v = b
+    assert(same255(h.v, 1) && guard255(*h))
+    assert(same255(l.v, 2) && guard255(l))
+    l.v = h.v
+    assert(same255(l.v, 1) && guard255(l))
+
+    [s255_t;3] arr = [fill255(3), fill255(4), fill255(5)]
+    arr[1] = a
+    assert(same255(arr[0], 3) && same255(arr[1], 1) && same255(arr[2], 5))
+    println('size 255 ok')
+}
+
+type s256_t = struct {
+    [u8;256] b
+}
+
+// the copy target sits between two guards, a copy that writes past its 256 bytes changes one of them
+type h256_t = struct {
+    [u8;8] head
+    s256_t v
+    [u8;8] tail
+}
+
+fn fill256(int seed):s256_t {
+    var s = s256_t{}
+    for int i = 0; i < 256; i += 1 {
+        s.b[i] = ((seed + i * 7) % 251) as u8
+    }
+    return s
+}
+
+fn same256(s256_t s, int seed):bool {
+    for int i = 0; i < 256; i += 1 {
+        if s.b[i] != ((seed + i * 7) % 251) as u8 {
+            return false
+        }
+    }
+    return true
+}
+
+fn guard256(h256_t h):bool {
+    for int i = 0; i < 8; i += 1 {
+        if h.head[i] != 0xa5 as u8 || h.tail[i] != 0x5a as u8 {
+            return false
+        }
+    }
+    return true
+}
+
+fn test256() {
+    var a = fill256(1)
+    assert(same256(a, 1))
+    var b = a
+    assert(same256(b, 1))
+    b = fill256(2)
+    assert(same256(b, 2) && same256(a, 1))
+    b = b
+    assert(same256(b, 2))
+
+    var h = new h256_t()
+    var l = h256_t{}
+    for int i = 0; i < 8; i += 1 {
+        h.head[i] = 0xa5 as u8
+        h.tail[i] = 0x5a as u8
+        l.head[i] = 0xa5 as u8
+        l.tail[i] = 0x5a as u8
+    }
+    h.v = a
+    l.v = b
+    assert(same256(h.v, 1) && guard256(*h))
+    assert(same256(l.v, 2) && guard256(l))
+    l.v = h.v
+    assert(same256(l.v, 1) && guard256(l))
+
+    [s256_t;3] arr = [fill256(3), fill256(4), fill256(5)]
+    arr[1] = a
+    assert(same256(arr[0], 3) && same256(arr[1], 1) && same256(arr[2], 5))
+    println('size 256 ok')
+}
+
+type s257_t = struct {
+    [u8;257] b
+}
+
+// the copy target sits between two guards, a copy that writes past its 257 bytes changes one of them
+type h257_t = struct {
+    [u8;8] head
+    s257_t v
+    [u8;8] tail
+}
+
+fn fill257(int seed):s257_t {
+    var s = s257_t{}
+    for int i = 0; i < 257; i += 1 {
+        s.b[i] = ((seed + i * 7) % 251) as u8
+    }
+    return s
+}
+
+fn same257(s257_t s, int seed):bool {
+    for int i = 0; i < 257; i += 1 {
+        if s.b[i] != ((seed + i * 7) % 251) as u8 {
+            return false
+        }
+    }
+    return true
+}
+
+fn guard257(h257_t h):bool {
+    for int i = 0; i < 8; i += 1 {
+        if h.head[i] != 0xa5 as u8 || h.tail[i] != 0x5a as u8 {
+            return false
+        }
+    }
+    return true
+}
+
+fn test257() {
+    var a = fill257(1)
+    assert(same257(a, 1))
+    var b = a
+    assert(same257(b, 1))
+    b = fill257(2)
+    assert(same257(b, 2) && same257(a, 1))
+    b = b
+    assert(same257(b, 2))
+
+    var h = new h257_t()
+    var l = h257_t{}
+    for int i = 0; i < 8; i += 1 {
+        h.head[i] = 0xa5 as u8
+        h.tail[i] = 0x5a as u8
+        l.head[i] = 0xa5 as u8
+        l.tail[i] = 0x5a as u8
+    }
+    h.v = a
+    l.v = b
+    assert(same257(h.v, 1) && guard257(*h))
+    assert(same257(l.v, 2) && guard257(l))
+    l.v = h.v
+    assert(same257(l.v, 1) && guard257(l))
+
+    [s257_t;3] arr = [fill257(3), fill257(4), fill257(5)]
+    arr[1] = a
+    assert(same257(arr[0], 3) && same257(arr[1], 1) && same257(arr[2], 5))
+    println('size 257 ok')
+}
+
+type s272_t = struct {
+    [u8;272] b
+}
+
+// the copy target sits between two guards, a copy that writes past its 272 bytes changes one of them
+type h272_t = struct {
+    [u8;8] head
+    s272_t v
+    [u8;8] tail
+}
+
+fn fill272(int seed):s272_t {
+    var s = s272_t{}
+    for int i = 0; i < 272; i += 1 {
+        s.b[i] = ((seed + i * 7) % 251) as u8
+    }
+    return s
+}
+
+fn same272(s272_t s, int seed):bool {
+    for int i = 0; i < 272; i += 1 {
+        if s.b[i] != ((seed + i * 7) % 251) as u8 {
+            return false
+        }
+    }
+    return true
+}
+
+fn guard272(h272_t h):bool {
+    for int i = 0; i < 8; i += 1 {
+        if h.head[i] != 0xa5 as u8 || h.tail[i] != 0x5a as u8 {
+            return false
+        }
+    }
+    return true
+}
+
+fn test272() {
+    var a = fill272(1)
+    assert(same272(a, 1))
+    var b = a
+    assert(same272(b, 1))
+    b = fill272(2)
+    assert(same272(b, 2) && same272(a, 1))
+    b = b
+    assert(same272(b, 2))
+
+    var h = new h272_t()
+    var l = h272_t{}
+    for int i = 0; i < 8; i += 1 {
+        h.head[i] = 0xa5 as u8
+        h.tail[i] = 0x5a as u8
+        l.head[i] = 0xa5 as u8
+        l.tail[i] = 0x5a as u8
+    }
+    h.v = a
+    l.v = b
+    assert(same272(h.v, 1) && guard272(*h))
+    assert(same272(l.v, 2) && guard272(l))
+    l.v = h.v
+    assert(same272(l.v, 1) && guard272(l))
+
+    [s272_t;3] arr = [fill272(3), fill272(4), fill272(5)]
+    arr[1] = a
+    assert(same272(arr[0], 3) && same272(arr[1], 1) && same272(arr[2], 5))
+    println('size 272 ok')
+}
+
+type s1000_t = struct {
+    [u8;1000] b
+}
+
+// the copy target sits between two guards, a copy that writes past its 1000 bytes changes one of them
+type h1000_t = struct {
+    [u8;8] head
+    s1000_t v
+    [u8;8] tail
+}
+
+fn fill1000(int seed):s1000_t {
+    var s = s1000_t{}
+    for int i = 0; i < 1000; i += 1 {
+        s.b[i] = ((seed + i * 7) % 251) as u8
+    }
+    return s
+}
+
+fn same1000(s1000_t s, int seed):bool {
+    for int i = 0; i < 1000; i += 1 {
+        if s.b[i] != ((seed + i * 7) % 251) as u8 {
+            return false
+        }
+    }
+    return true
+}
+
+fn guard1000(h1000_t h):bool {
+    for int i = 0; i < 8; i += 1 {
+        if h.head[i] != 0xa5 as u8 || h.tail[i] != 0x5a as u8 {
+            return false
+        }
+    }
+    return true
+}
+
+fn test1000() {
+    var a = fill1000(1)
+    assert(same1000(a, 1))
+    var b = a
+    assert(same1000(b, 1))
+    b = fill1000(2)
+    assert(same1000(b, 2) && same1000(a, 1))
+    b = b
+    assert(same1000(b, 2))
+
+    var h = new h1000_t()
+    var l = h1000_t{}
+    for int i = 0; i < 8; i += 1 {
+        h.head[i] = 0xa5 as u8
+        h.tail[i] = 0x5a as u8
+        l.head[i] = 0xa5 as u8
+        l.tail[i] = 0x5a as u8
+    }
+    h.v = a
+    l.v = b
+    assert(same1000(h.v, 1) && guard1000(*h))
+    assert(same1000(l.v, 2) && guard1000(l))
+    l.v = h.v
+    assert(same1000(l.v, 1) && guard1000(l))
+
+    [s1000_t;3] arr = [fill1000(3), fill1000(4), fill1000(5)]
+    arr[1] = a
+    assert(same1000(arr[0], 3) && same1000(arr[1], 1) && same1000(arr[2], 5))
+    println('size 1000 ok')
+}
+
+type s4368_t = struct {
+    [u8;4368] b
+}
+
+// the copy target sits between two guards, a copy that writes past its 4368 bytes changes one of them
+type h4368_t = struct {
+    [u8;8] head
+    s4368_t v
+    [u8;8] tail
+}
+
+fn fill4368(int seed):s4368_t {
+    var s = s4368_t{}
+    for int i = 0; i < 4368; i += 1 {
+        s.b[i] = ((seed + i * 7) % 251) as u8
+    }
+    return s
+}
+
+fn same4368(s4368_t s, int seed):bool {
+    for int i = 0; i < 4368; i += 1 {
+        if s.b[i] != ((seed + i * 7) % 251) as u8 {
+            return false
+        }
+    }
+    return true
+}
+
+fn guard4368(h4368_t h):bool {
+    for int i = 0; i < 8; i += 1 {
+        if h.head[i] != 0xa5 as u8 || h.tail[i] != 0x5a as u8 {
+            return false
+        }
+    }
+    return true
+}
+
+fn test4368() {
+    var a = fill4368(1)
+    assert(same4368(a, 1))
+    var b = a
+    assert(same4368(b, 1))
+    b = fill4368(2)
+    assert(same4368(b, 2) && same4368(a, 1))
+    b = b
+    assert(same4368(b, 2))
+
+    var h = new h4368_t()
+    var l = h4368_t{}
+    for int i = 0; i < 8; i += 1 {
+        h.head[i] = 0xa5 as u8
+        h.tail[i] = 0x5a as u8
+        l.head[i] = 0xa5 as u8
+        l.tail[i] = 0x5a as u8
+    }
+    h.v = a
+    l.v = b
+    assert(same4368(h.v, 1) && guard4368(*h))
+    assert(same4368(l.v, 2) && guard4368(l))
+    l.v = h.v
+    assert(same4368(l.v, 1) && guard4368(l))
+
+    [s4368_t;3] arr = [fill4368(3), fill4368(4), fill4368(5)]
+    arr[1] = a
+    assert(same4368(arr[0], 3) && same4368(arr[1], 1) && same4368(arr[2], 5))
+    println('size 4368 ok')
+}
+
+fn main() {
+    test63()
+    test64()
+    test65()
+    test80()
+    test255()
+    test256()
+    test257()
+    test272()
+    test1000()
+    test4368()
+}
+
+--- output.txt
+size 63 ok
+size 64 ok
+size 65 ok
+size 80 ok
+size 255 ok
+size 256 ok
+size 257 ok
+size 272 ok
+size 1000 ok
+size 4368 ok
+
+=== test_mixed_fields
+--- main.n
+type inner_t = struct {
+    f64 x
+    int y
+    bool z
+}
+
+// 8 + 8 + 3 * 24 + 24 + 16 + 5 bytes: float fields, a nested array of structs, a tuple, a string and an odd tail
+type mixed_t = struct {
+    int a
+    f64 b
+    [inner_t;3] items
+    (int, f64, bool) t
+    string name
+    [u8;5] tail
+}
+
+fn make(int k):mixed_t {
+    var m = mixed_t{
+        a: k,
+        b: k as f64 + 0.5,
+        name: 'mixed',
+    }
+    for int i = 0; i < 3; i += 1 {
+        m.items[i] = inner_t{x: (k + i) as f64 * 1.25, y: k * 10 + i, z: i % 2 == 0}
+    }
+    m.t = (k, k as f64 * 2.0, true)
+    for int i = 0; i < 5; i += 1 {
+        m.tail[i] = (k + i) as u8
+    }
+    return m
+}
+
+fn check(mixed_t m, int k):bool {
+    if m.a != k || m.b != k as f64 + 0.5 || m.name != 'mixed' {
+        return false
+    }
+    for int i = 0; i < 3; i += 1 {
+        var item = m.items[i]
+        if item.x != (k + i) as f64 * 1.25 || item.y != k * 10 + i || item.z != (i % 2 == 0) {
+            return false
+        }
+    }
+    if m.t[0] != k || m.t[1] != k as f64 * 2.0 || m.t[2] != true {
+        return false
+    }
+    for int i = 0; i < 5; i += 1 {
+        if m.tail[i] != (k + i) as u8 {
+            return false
+        }
+    }
+    return true
+}
+
+// the struct comes back through the return value and goes in again by value
+fn pass(mixed_t m):mixed_t {
+    return m
+}
+
+fn main() {
+    var a = make(7)
+    assert(check(a, 7))
+    var b = pass(pass(a))
+    assert(check(b, 7))
+    b = make(9)
+    var c = b
+    b = a
+    assert(check(a, 7) && check(b, 7) && check(c, 9))
+    [mixed_t;2] list = [a, c]
+    list[0] = list[1]
+    assert(check(list[0], 9) && check(list[1], 9))
+    println('mixed ok')
+}
+
+--- output.txt
+mixed ok
+
+=== test_pointers_and_gc
+--- main.n
+import runtime
+
+type box_t = struct {
+    int v
+}
+
+// 8 + 8 + 480 + 64 bytes holding heap pointers: the copies have to keep the gc bitmaps right
+type node_t = struct {
+    string name
+    ref<box_t> child
+    [int;60] values
+    [string;4] tags
+}
+
+type holder_t = struct {
+    node_t n
+}
+
+fn make(int k):node_t {
+    var n = node_t{
+        name: 'node',
+        child: new box_t(v = k),
+    }
+    for int i = 0; i < 60; i += 1 {
+        n.values[i] = k * 100 + i
+    }
+    for int i = 0; i < 4; i += 1 {
+        n.tags[i] = 'tag'
+    }
+    return n
+}
+
+fn check(node_t n, int k):bool {
+    if n.name != 'node' || n.child.v != k {
+        return false
+    }
+    for int i = 0; i < 60; i += 1 {
+        if n.values[i] != k * 100 + i {
+            return false
+        }
+    }
+    for int i = 0; i < 4; i += 1 {
+        if n.tags[i] != 'tag' {
+            return false
+        }
+    }
+    return true
+}
+
+fn main() {
+    var keep = new holder_t(n = make(0))
+    for int round = 0; round < 20; round += 1 {
+        keep.n = make(round)
+        var local = keep.n
+        for int i = 0; i < 1000; i += 1 {
+            var garbage = new box_t(v = i)
+        }
+        runtime.gc()
+        assert(check(local, round) && check(keep.n, round))
+    }
+    println('gc ok')
+}
+
+--- output.txt
+gc ok
+

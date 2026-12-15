@@ -544,6 +544,11 @@ typedef enum {
     // an inst call: first holds the inputs, second the outputs, output the label of a branch
     LIR_OPCODE_RAW_ASM,
 
+    // copy addend (an imm) bytes from the address in second to the address in first, no output. The two areas are
+    // either disjoint or the same, the registers of first and second are unchanged afterwards, and it neither calls
+    // nor reaches a safepoint. Only the archs whose lir_memcpy_inline_limit is finite emit it
+    LIR_OPCODE_MEMCPY,
+
     // Fused Multiply-Add/Subtract (ARM64)
     ARM64_OPCODE_MADD, // Rd = Ra + Rn * Rm (integer)
     ARM64_OPCODE_MSUB, // Rd = Ra - Rn * Rm (integer)

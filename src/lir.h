@@ -807,6 +807,13 @@ static inline lir_op_t *lir_op_lea(lir_operand_t *dst, lir_operand_t *src) {
     return lir_op_new(LIR_OPCODE_LEA, src, NULL, dst);
 }
 
+// dst and src hold the addresses, both are uses: nothing is defined, the memory behind dst is written
+static inline lir_op_t *lir_op_memcpy(lir_operand_t *dst, lir_operand_t *src, uint64_t size) {
+    lir_op_t *op = lir_op_new(LIR_OPCODE_MEMCPY, dst, src, NULL);
+    op->addend = int_operand(size);
+    return op;
+}
+
 static inline type_t lir_operand_type(lir_operand_t *operand) {
     // only a register an asm body names before the register allocation carries its type, in ref_var
     if (operand->assert_type == LIR_OPERAND_REG) {

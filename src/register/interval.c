@@ -155,7 +155,7 @@ static alloc_kind_e alloc_kind_of_use(closure_t *c, lir_op_t *op, lir_var_t *var
 
     // an inst and a vector op are given registers only
     if (op->code == LIR_OPCODE_RAW_ASM || lir_op_vector(op) || op->code == LIR_OPCODE_BITCAST ||
-        op->code == LIR_OPCODE_VLOAD || op->code == LIR_OPCODE_VSTORE) {
+        op->code == LIR_OPCODE_VLOAD || op->code == LIR_OPCODE_VSTORE || op->code == LIR_OPCODE_MEMCPY) {
         return ALLOC_KIND_MUST;
     }
 

@@ -63,6 +63,17 @@ lir_operand_t *lir_reg_operand(uint8_t index, type_t t) {
     return operand_new(LIR_OPERAND_REG, reg);
 }
 
+/**
+ * A copy larger than this becomes one LIR_OPCODE_MEMCPY that the native stage expands, a smaller one stays a move per
+ * word. An arch whose native stage cannot expand MEMCPY keeps every copy as moves.
+ */
+static uint64_t lir_memcpy_inline_limit() {
+    if (BUILD_ARCH == ARCH_ARM64) {
+        return 64;
+    }
+    return UINT64_MAX;
+}
+
 linked_t *lir_memory_mov(module_t *m, uint64_t size, lir_operand_t *dst, lir_operand_t *src) {
     linked_t *result = linked_new();
 
@@ -79,6 +90,22 @@ linked_t *lir_memory_mov(module_t *m, uint64_t size, lir_operand_t *dst, lir_ope
         lir_operand_t *temp = temp_var_operand(m, type_kind_new(TYPE_ANYPTR));
         linked_push(result, lir_op_move(temp, src));
         src = temp;
+    }
+
+    if (size > lir_memcpy_inline_limit()) {
+        // MEMCPY takes both addresses in registers
+        if (dst->assert_type != LIR_OPERAND_VAR && dst->assert_type != LIR_OPERAND_REG) {
+            lir_operand_t *temp = temp_var_operand(m, type_kind_new(TYPE_ANYPTR));
+            linked_push(result, lir_op_move(temp, dst));
+            dst = temp;
+        }
+        if (src->assert_type != LIR_OPERAND_VAR && src->assert_type != LIR_OPERAND_REG) {
+            lir_operand_t *temp = temp_var_operand(m, type_kind_new(TYPE_ANYPTR));
+            linked_push(result, lir_op_move(temp, src));
+            src = temp;
+        }
+        linked_push(result, lir_op_memcpy(dst, src, size));
+        return result;
     }
 
     uint64_t remind = size;
