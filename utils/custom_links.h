@@ -229,6 +229,9 @@ static inline uint64_t strtable_put(char *str) {
     // 更新字符串表长度
     ct_strtable_len += str_len;
 
+    // map 只保存 key 指针，str 可能是临时的，所以存一份拷贝
+    sc_map_put_s64(&ct_startable_map, strdup(str), offset);
+
     return offset;
 }
 

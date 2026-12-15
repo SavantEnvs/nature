@@ -938,7 +938,8 @@ static inline lir_op_t *lir_stack_alloc(closure_t *c, type_t t, lir_operand_t *d
     c->stack_offset += size;
     c->stack_offset = align_up(c->stack_offset, POINTER_SIZE); // 按照 8byte 对齐
 
-    rtype_t rtype = reflect_type(t);
+    ct_register_rtype(t); // 通常 infer 已注册过。不能直接 reflect_type，它每次都会往 ct_data 追加一份 gc bits 和字段表
+    rtype_t rtype = *(rtype_t *) ct_list_value(ct_rtype_list, ct_rtype_index(type_hash(t)));
     assert(rtype.gc_heap_size == size);
 
     // 16, 0, 1
