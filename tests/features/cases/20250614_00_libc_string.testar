@@ -160,8 +160,9 @@ import libc
 
 fn main():void {
     var src = 'Hello World'.to_cstr()
-    var dest1 = libc.malloc(20)
-    var dest2 = libc.malloc(20)
+    // zeroed: the copies below take the 11 characters without the terminator
+    var dest1 = libc.calloc(1, 20)
+    var dest2 = libc.calloc(1, 20)
     
     libc.memcpy(dest1, src as anyptr, 11)
     println('memcpy result:', (dest1 as libc.cstr).to_string())
