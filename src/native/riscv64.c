@@ -1618,8 +1618,81 @@ static slice_t *riscv64_native_push(closure_t *c, lir_op_t *op) {
     return operations;
 }
 
+// a MEMCPY up to this size is unrolled into pairs of 8 byte loads and stores, a larger one is a loop
+#define RISCV64_MEMCPY_UNROLL_MAX 256
+
+// add imm to reg, through t6 when imm does not fit the 12 bits of addi
+static void riscv64_memcpy_add(lir_op_t *op, slice_t *operations, reg_t *result, reg_t *reg, int64_t imm) {
+    if (imm >= -2048 && imm <= 2047) {
+        slice_push(operations, RISCV64_INST(RV_ADDI, RO_REG(result), RO_REG(reg), RO_IMM(imm)));
+        return;
+    }
+    riscv64_mov_imm(op, operations, RO_REG(T6), imm);
+    slice_push(operations, RISCV64_INST(RV_ADD, RO_REG(result), RO_REG(reg), RO_REG(T6)));
+}
+
+static void riscv64_memcpy_word(lir_op_t *op, slice_t *operations, reg_t *dst, reg_t *src, int64_t offset) {
+    slice_push(operations, RISCV64_INST(RV_LD, RO_REG(T5), RO_INDIRECT(src, offset, QWORD)));
+    slice_push(operations, RISCV64_INST(RV_SD, RO_REG(T5), RO_INDIRECT(dst, offset, QWORD)));
+}
+
+/**
+ * MEMCPY dst, src, #n with the reserved t5 and t6 only (riscv64 has no flags), the shape of arm64_native_memcpy
+ * with 8 byte words:
+ *
+ *   n <= 256:  ld t5, o(src); sd t5, o(dst)                          for each whole 8 bytes
+ *   n > 256:   t6 = dst + done                                       done = n & ~31
+ *           L: four of ld t5, o(src); sd t5, o(dst); addi src, src, 32; addi dst, dst, 32; bne dst, t6, L
+ *              the whole words left, then src -= done; dst -= done
+ *
+ * The 1..7 bytes left are one more 8 byte copy that ends at n, overlapping bytes already copied. Every instruction
+ * here is 4 bytes, so the loop branches back by a fixed offset, the way the other native branches skip by one.
+ */
+static slice_t *riscv64_native_memcpy(closure_t *c, lir_op_t *op) {
+    slice_t *operations = slice_new();
+    assert(op->first->assert_type == LIR_OPERAND_REG && op->second->assert_type == LIR_OPERAND_REG);
+    reg_t *dst = reg_select(((reg_t *) op->first->value)->index, TYPE_UINT64);
+    reg_t *src = reg_select(((reg_t *) op->second->value)->index, TYPE_UINT64);
+    int64_t size = (int64_t) ((lir_imm_t *) op->addend->value)->uint_value;
+    assert(size >= 8);
+
+    if (dst->index == src->index) {
+        return operations;
+    }
+
+    int64_t done = 0;
+    if (size > RISCV64_MEMCPY_UNROLL_MAX) {
+        done = size & ~31;
+        riscv64_memcpy_add(op, operations, T6, dst, done);
+        for (int64_t o = 0; o < 32; o += 8) {
+            riscv64_memcpy_word(op, operations, dst, src, o);
+        }
+        slice_push(operations, RISCV64_INST(RV_ADDI, RO_REG(src), RO_REG(src), RO_IMM(32)));
+        slice_push(operations, RISCV64_INST(RV_ADDI, RO_REG(dst), RO_REG(dst), RO_IMM(32)));
+        // back over the 10 instructions above
+        slice_push(operations, RISCV64_INST(RV_BNE, RO_REG(dst), RO_REG(T6), RO_IMM(-40)));
+    }
+
+    // src and dst point done bytes further, size - done bytes are left
+    int64_t left = size - done;
+    int64_t o = 0;
+    for (; o + 8 <= left; o += 8) {
+        riscv64_memcpy_word(op, operations, dst, src, o);
+    }
+    if (o < left) {
+        riscv64_memcpy_word(op, operations, dst, src, left - 8);
+    }
+
+    if (done > 0) {
+        riscv64_memcpy_add(op, operations, src, src, -done);
+        riscv64_memcpy_add(op, operations, dst, dst, -done);
+    }
+    return operations;
+}
+
 // 指令分发表
 static riscv64_native_fn riscv64_native_table[] = {
+        [LIR_OPCODE_MEMCPY] = riscv64_native_memcpy,
         [LIR_OPCODE_CLR] = riscv64_native_clr,
         [LIR_OPCODE_CLV] = riscv64_native_clv,
         [LIR_OPCODE_NOP] = riscv64_native_nop,

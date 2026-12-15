@@ -81,6 +81,12 @@ static void test_basic() {
     inst = RISCV64_INST(RV_BEQ, RO_REG(A0), RO_REG(A1), RO_IMM(0xc));
     TEST_EQ(inst, 0x63, 0x06, 0xB5, 0x00);
 
+    // a backward branch, as the MEMCPY loop takes: bne a0, t6, -40 / bne s1, t6, -40 (from riscv64 as)
+    inst = RISCV64_INST(RV_BNE, RO_REG(A0), RO_REG(T6), RO_IMM(-40));
+    TEST_EQ(inst, 0xE3, 0x1C, 0xF5, 0xFD);
+    inst = RISCV64_INST(RV_BNE, RO_REG(S1), RO_REG(T6), RO_IMM(-40));
+    TEST_EQ(inst, 0xE3, 0x9C, 0xF4, 0xFD);
+
     inst = RISCV64_INST(RV_BEQ, RO_REG(T0), RO_REG(T1), RO_SYM("end", true, 0, 0));
     TEST_EQ(inst, 0x63, 0x80, 0x62, 0x00);
 

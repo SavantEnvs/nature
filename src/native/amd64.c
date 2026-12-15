@@ -1426,6 +1426,28 @@ static slice_t *amd64_windows_native_fn_begin(closure_t *c, lir_op_t *op) {
     return operations;
 }
 
+// a MEMCPY up to this size is unrolled into pairs of 16 byte loads and stores, a larger one is a loop
+#define AMD64_MEMCPY_UNROLL_MAX 256
+
+/**
+ * The MEMCPY loop counts in rbx, which the System V ABI makes callee-saved but no prologue saves (it is never
+ * allocated). A C caller such as coroutine_wrapper keeps its own values in rbx across the call, so a function with such
+ * a loop saves rbx like an allocated callee-saved register. Windows saves rbx in every prologue already.
+ */
+static void amd64_memcpy_save_rbx(closure_t *c) {
+    for (int i = 0; i < c->blocks->count; ++i) {
+        basic_block_t *block = c->blocks->take[i];
+        for (linked_node *node = linked_first(block->operations); node->value != NULL; node = node->succ) {
+            lir_op_t *op = node->value;
+            if (op->code == LIR_OPCODE_MEMCPY &&
+                ((lir_imm_t *) op->addend->value)->uint_value > AMD64_MEMCPY_UNROLL_MAX) {
+                slice_push(c->callee_saved, rbx);
+                return;
+            }
+        }
+    }
+}
+
 static slice_t *amd64_native_fn_begin(closure_t *c, lir_op_t *op) {
     if (c->fndef->is_naked) {
         return slice_new();
@@ -1435,6 +1457,7 @@ static slice_t *amd64_native_fn_begin(closure_t *c, lir_op_t *op) {
         return amd64_windows_native_fn_begin(c, op);
     }
 
+    amd64_memcpy_save_rbx(c);
     slice_t *operations = slice_new();
 
     int64_t offset = c->stack_offset;
@@ -1661,7 +1684,81 @@ static slice_t *amd64_native_safepoint(closure_t *c, lir_op_t *op) {
 }
 
 
+// [base + disp] of 16 bytes, rsp and r12 as a base need a sib byte (see lir_operand_trans_amd64)
+static amd64_asm_operand_t *amd64_memcpy_mem(reg_t *base, int64_t disp) {
+    if (base->index == rsp->index || base->index == r12->index) {
+        return SIB_REG(base, NULL, 0, disp, OWORD);
+    }
+    return DISP_REG(base, disp, OWORD);
+}
+
+/**
+ * MEMCPY dst, src, #n with the reserved rbx and xmm15 only, the same shape as arm64_native_memcpy:
+ *
+ *   n <= 256:  movups xmm15, [src + o]; movups [dst + o], xmm15     for each whole 16 bytes
+ *   n > 256:   mov rbx, n / 16
+ *           L: movups xmm15, [src]; movups [dst], xmm15; add src, 16; add dst, 16; sub rbx, 1; jne L
+ *              sub src, done; sub dst, done                         src and dst are inputs, give them back
+ *
+ * The 1..15 bytes left are one more 16 byte copy that ends at n, overlapping bytes already copied. The flags are
+ * clobbered, which is fine: no flags live across two lir ops on amd64 (a compare and its jcc/setcc are one op). The
+ * prologue saves rbx for the loop (amd64_memcpy_save_rbx), xmm15 is caller-saved or saved by the Windows prologue.
+ */
+static slice_t *amd64_native_memcpy(closure_t *c, lir_op_t *op) {
+    slice_t *operations = slice_new();
+    assert(op->first->assert_type == LIR_OPERAND_REG && op->second->assert_type == LIR_OPERAND_REG);
+    reg_t *dst = reg_select(((reg_t *) op->first->value)->index, TYPE_UINT64);
+    reg_t *src = reg_select(((reg_t *) op->second->value)->index, TYPE_UINT64);
+    int64_t size = (int64_t) ((lir_imm_t *) op->addend->value)->uint_value;
+    assert(size >= 16);
+    char *mov = BUILD_CPU >= 3 ? "vmovups" : "movups";
+
+    if (dst->index == src->index) {
+        return operations;
+    }
+
+    int64_t done = 0;
+    if (size <= AMD64_MEMCPY_UNROLL_MAX) {
+        for (; done + 16 <= size; done += 16) {
+            slice_push(operations, AMD64_INST(mov, AMD64_REG(xmm15), amd64_memcpy_mem(src, done)));
+            slice_push(operations, AMD64_INST(mov, amd64_memcpy_mem(dst, done), AMD64_REG(xmm15)));
+        }
+        if (done < size) {
+            slice_push(operations, AMD64_INST(mov, AMD64_REG(xmm15), amd64_memcpy_mem(src, size - 16)));
+            slice_push(operations, AMD64_INST(mov, amd64_memcpy_mem(dst, size - 16), AMD64_REG(xmm15)));
+        }
+        return operations;
+    }
+
+    static int64_t memcpy_count = 0;
+    char *loop_ident = local_sym_with_fn(c, dsprintf(".memcpy.%lld", (long long) memcpy_count++));
+    amd64_asm_operand_t *rbx_operand = AMD64_REG(rbx);
+    amd64_asm_operand_t *src_operand = AMD64_REG(src);
+    amd64_asm_operand_t *dst_operand = AMD64_REG(dst);
+
+    done = size & ~15;
+    slice_push(operations, AMD64_INST("mov", rbx_operand, AMD64_UINT64(done / 16)));
+    slice_push(operations, AMD64_INST("label", AMD64_SYMBOL(loop_ident, true)));
+    slice_push(operations, AMD64_INST(mov, AMD64_REG(xmm15), amd64_memcpy_mem(src, 0)));
+    slice_push(operations, AMD64_INST(mov, amd64_memcpy_mem(dst, 0), AMD64_REG(xmm15)));
+    slice_push(operations, AMD64_INST("add", src_operand, amd64_alu_imm(src_operand, AMD64_UINT32(16))));
+    slice_push(operations, AMD64_INST("add", dst_operand, amd64_alu_imm(dst_operand, AMD64_UINT32(16))));
+    slice_push(operations, AMD64_INST("sub", rbx_operand, amd64_alu_imm(rbx_operand, AMD64_UINT32(1))));
+    slice_push(operations, AMD64_INST("jne", AMD64_SYMBOL(loop_ident, true)));
+
+    if (done < size) {
+        int64_t offset = size - done - 16; // -15..-1
+        slice_push(operations, AMD64_INST(mov, AMD64_REG(xmm15), amd64_memcpy_mem(src, offset)));
+        slice_push(operations, AMD64_INST(mov, amd64_memcpy_mem(dst, offset), AMD64_REG(xmm15)));
+    }
+
+    slice_push(operations, AMD64_INST("sub", src_operand, amd64_alu_imm(src_operand, AMD64_UINT32(done))));
+    slice_push(operations, AMD64_INST("sub", dst_operand, amd64_alu_imm(dst_operand, AMD64_UINT32(done))));
+    return operations;
+}
+
 amd64_native_fn amd64_native_table[] = {
+    [LIR_OPCODE_MEMCPY] = amd64_native_memcpy,
     [LIR_OPCODE_CLR] = amd64_native_clr,
     [LIR_OPCODE_VLOAD] = amd64_native_mov,
     [LIR_OPCODE_VSTORE] = amd64_native_mov,
