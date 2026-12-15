@@ -585,7 +585,7 @@ linked_t *riscv64_lower_call(closure_t *c, lir_op_t *op) {
     }
 
 
-    uint8_t call_result_size = call_result_type.storage_size;
+    int64_t call_result_size = call_result_type.storage_size;
     if (is_abi_struct_like(call_result_type) && call_result_size <= 16) {
         slice_t *output_regs = slice_new();
 
@@ -689,7 +689,7 @@ linked_t *riscv64_lower_return(closure_t *c, lir_op_t *op) {
     type_kind attach_kind = result_pos.attach_filed_offset & 0xFF;
     int64_t attach_offset = result_pos.attach_filed_offset >> 8;
 
-    uint8_t return_size = return_type.storage_size;
+    int64_t return_size = return_type.storage_size;
     if (is_abi_struct_like(return_type) && return_size <= 16) { // 触发扁平化处理
         lir_operand_t *lo_dst = NULL;
         lir_operand_t *hi_dst = NULL;
