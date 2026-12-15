@@ -834,14 +834,19 @@ static uint32_t asm_vector_movi(arm64_asm_inst_t *inst) {
     return 0x6f00e400 | inst->operands[0]->reg.index;
 }
 
-// ldr/str qt, [xn, #imm] scaled by 16, or ldur/stur for an offset in -256..255
+// ldr/str qt, [xn, #imm] scaled by 16, or ldur/stur for an offset in -256..255;
+// post-index [xn], #imm takes an offset in -256..255
 static uint32_t asm_q_ldrstr(arm64_asm_inst_t *inst) {
     arm64_asm_operand_t *mem = inst->operands[1];
-    assert(mem->indirect.prepost == 0);
     int64_t offset = mem->indirect.offset;
     uint32_t rt = inst->operands[0]->reg.index;
     uint32_t rn = mem->indirect.reg->index;
     bool is_load = inst->opcode == LDR_Q;
+
+    if (mem->indirect.prepost != 0) {
+        assert(mem->indirect.prepost == 2 && offset >= -256 && offset <= 255);
+        return (is_load ? 0x3cc00400 : 0x3c800400) | (((uint32_t) offset & 0x1ff) << 12) | (rn << 5) | rt;
+    }
 
     if (offset >= 0 && offset % 16 == 0 && offset / 16 < 4096) {
         return (is_load ? 0x3dc00000 : 0x3d800000) | ((uint32_t) (offset / 16) << 10) | (rn << 5) | rt;

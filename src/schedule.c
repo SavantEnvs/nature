@@ -72,8 +72,8 @@ static bool schedule_is_fixed(lir_op_t *op) {
         op->code == LIR_OPCODE_FN_END) {
         return true;
     }
-    // CALL 指令有副作用，不能跨越调度
-    if (op->code == LIR_OPCODE_CALL || op->code == LIR_OPCODE_RT_CALL) {
+    // CALL 指令有副作用，不能跨越调度; MEMCPY reads and writes memory through pointers the scheduler cannot see
+    if (op->code == LIR_OPCODE_CALL || op->code == LIR_OPCODE_RT_CALL || op->code == LIR_OPCODE_MEMCPY) {
         return true;
     }
     // 控制流指令必须保持在末尾

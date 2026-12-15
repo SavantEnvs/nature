@@ -1477,7 +1477,73 @@ static slice_t *arm64_native_bcc(closure_t *c, lir_op_t *op) {
 }
 
 
+// a MEMCPY up to this size is unrolled into pairs of 16 byte loads and stores, a larger one is a loop
+#define ARM64_MEMCPY_UNROLL_MAX 256
+
+/**
+ * MEMCPY dst, src, #n with the reserved x16 and v16 only, flags untouched:
+ *
+ *   n <= 256:  ldr q16, [src, #o]; str q16, [dst, #o]           for each whole 16 bytes
+ *   n > 256:   mov x16, #(n / 16)
+ *           L: ldr q16, [src], #16; str q16, [dst], #16; sub x16, x16, #1; cbnz x16, L
+ *              sub src, src, #done; sub dst, dst, #done          src and dst are inputs, give them back
+ *
+ * The 1..15 bytes left are one more 16 byte copy that ends at n. It overlaps bytes already copied, which is harmless
+ * because the two areas are disjoint or the same (n > 64 here, so it never reaches before the start).
+ */
+static slice_t *arm64_native_memcpy(closure_t *c, lir_op_t *op) {
+    slice_t *operations = slice_new();
+    assert(op->first->assert_type == LIR_OPERAND_REG && op->second->assert_type == LIR_OPERAND_REG);
+    assert(op->addend->assert_type == LIR_OPERAND_IMM);
+    reg_t *dst = reg_select(((reg_t *) op->first->value)->index, TYPE_UINT64);
+    reg_t *src = reg_select(((reg_t *) op->second->value)->index, TYPE_UINT64);
+    int64_t size = (int64_t) ((lir_imm_t *) op->addend->value)->uint_value;
+    assert(size >= 16);
+
+    // copying an area onto itself changes nothing
+    if (dst->index == src->index) {
+        return operations;
+    }
+
+    int64_t done = 0; // bytes copied, counted from where src and dst point now
+    if (size <= ARM64_MEMCPY_UNROLL_MAX) {
+        for (; done + 16 <= size; done += 16) {
+            slice_push(operations, ARM64_INST(R_LDR, ARM64_REG(v16), ARM64_INDIRECT(src, done, 0, OWORD)));
+            slice_push(operations, ARM64_INST(R_STR, ARM64_REG(v16), ARM64_INDIRECT(dst, done, 0, OWORD)));
+        }
+        if (done < size) {
+            slice_push(operations, ARM64_INST(R_LDR, ARM64_REG(v16), ARM64_INDIRECT(src, size - 16, 0, OWORD)));
+            slice_push(operations, ARM64_INST(R_STR, ARM64_REG(v16), ARM64_INDIRECT(dst, size - 16, 0, OWORD)));
+        }
+        return operations;
+    }
+
+    static int64_t memcpy_count = 0;
+    char *loop_ident = local_sym_with_fn(c, dsprintf(".memcpy.%lld", (long long) memcpy_count++));
+
+    done = size & ~15;
+    arm64_mov_imm(op, operations, ARM64_REG(x16), done / 16);
+    slice_push(operations, ARM64_INST(R_LABEL, ARM64_SYM(loop_ident, true, 0, 0)));
+    slice_push(operations, ARM64_INST(R_LDR, ARM64_REG(v16), ARM64_INDIRECT(src, 16, 2, OWORD)));
+    slice_push(operations, ARM64_INST(R_STR, ARM64_REG(v16), ARM64_INDIRECT(dst, 16, 2, OWORD)));
+    slice_push(operations, ARM64_INST(R_SUB, ARM64_REG(x16), ARM64_REG(x16), ARM64_IMM(1)));
+    slice_push(operations, ARM64_INST(R_CBNZ, ARM64_REG(x16), ARM64_SYM(loop_ident, true, 0, 0)));
+
+    // src and dst now point done bytes further
+    if (done < size) {
+        int64_t offset = size - done - 16; // -15..-1
+        slice_push(operations, ARM64_INST(R_LDR, ARM64_REG(v16), ARM64_INDIRECT(src, offset, 0, OWORD)));
+        slice_push(operations, ARM64_INST(R_STR, ARM64_REG(v16), ARM64_INDIRECT(dst, offset, 0, OWORD)));
+    }
+
+    arm64_asm_operand_t *done_operand = arm64_imm_operand(op, operations, done); // x16 when done > 4095
+    slice_push(operations, ARM64_INST(R_SUB, ARM64_REG(src), ARM64_REG(src), done_operand));
+    slice_push(operations, ARM64_INST(R_SUB, ARM64_REG(dst), ARM64_REG(dst), done_operand));
+    return operations;
+}
+
 arm64_native_fn arm64_native_table[] = {
+    [LIR_OPCODE_MEMCPY] = arm64_native_memcpy,
     [LIR_OPCODE_CLR] = arm64_native_clr,
     [LIR_OPCODE_VLOAD] = arm64_native_mov,
     [LIR_OPCODE_VSTORE] = arm64_native_mov,

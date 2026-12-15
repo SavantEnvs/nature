@@ -203,6 +203,7 @@ string lir_opcode_to_string[] = {
         [LIR_OPCODE_FN_BEGIN] = "FN_BEGIN",
         [LIR_OPCODE_FN_END] = "FN_END",
         [LIR_OPCODE_SAFEPOINT] = "SAFEPOINT",
+        [LIR_OPCODE_MEMCPY] = "MEMCPY",
 
         [ARM64_OPCODE_MADD] = "ARM64_MADD ",
         [ARM64_OPCODE_MSUB] = "ARM64_MSUB ",

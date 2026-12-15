@@ -250,9 +250,37 @@ static void test_branch_disp_range() {
     TEST_EQ(inst, 0xFF, 0xFF, 0xFF, 0x95);
 }
 
+// 128 bit loads and stores of q registers, the expected bytes come from clang -target arm64-apple-macos
+static void test_q_ldrstr() {
+    lir_op_t *op = NEW(lir_op_t);
+    arm64_asm_inst_t *inst;
+
+    // ldr q16, [x1, #0xf0] (unsigned offset scaled by 16)
+    inst = ARM64_INST(R_LDR, ARM64_REG(v16), ARM64_INDIRECT(x1, 240, 0, OWORD));
+    TEST_EQ(inst, 0x30, 0x3C, 0xC0, 0x3D);
+
+    // ldur q16, [x1, #-15] and stur q16, [x0, #-1]
+    inst = ARM64_INST(R_LDR, ARM64_REG(v16), ARM64_INDIRECT(x1, -15, 0, OWORD));
+    TEST_EQ(inst, 0x30, 0x10, 0xDF, 0x3C);
+    inst = ARM64_INST(R_STR, ARM64_REG(v16), ARM64_INDIRECT(x0, -1, 0, OWORD));
+    TEST_EQ(inst, 0x10, 0xF0, 0x9F, 0x3C);
+
+    // post-index: ldr q16, [x1], #16 / str q16, [x0], #16 / ldr q3, [x29], #-256 / str q31, [sp], #255
+    inst = ARM64_INST(R_LDR, ARM64_REG(v16), ARM64_INDIRECT(x1, 16, 2, OWORD));
+    TEST_EQ(inst, 0x30, 0x04, 0xC1, 0x3C);
+    inst = ARM64_INST(R_STR, ARM64_REG(v16), ARM64_INDIRECT(x0, 16, 2, OWORD));
+    TEST_EQ(inst, 0x10, 0x04, 0x81, 0x3C);
+    inst = ARM64_INST(R_LDR, ARM64_REG(v3), ARM64_INDIRECT(fp, -256, 2, OWORD));
+    TEST_EQ(inst, 0xA3, 0x07, 0xD0, 0x3C);
+    inst = ARM64_INST(R_STR, ARM64_REG(v31), ARM64_INDIRECT(sp, 255, 2, OWORD));
+    TEST_EQ(inst, 0xFF, 0xF7, 0x8F, 0x3C);
+
+}
+
 int main(void) {
     setup();
     test_basic();
+    test_q_ldrstr();
     test_fmov_to_imm8();
     test_branch_disp_range();
 }
