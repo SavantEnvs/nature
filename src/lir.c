@@ -63,16 +63,8 @@ lir_operand_t *lir_reg_operand(uint8_t index, type_t t) {
     return operand_new(LIR_OPERAND_REG, reg);
 }
 
-/**
- * A copy larger than this becomes one LIR_OPCODE_MEMCPY that the native stage expands, a smaller one stays a move per
- * word. An arch whose native stage cannot expand MEMCPY keeps every copy as moves.
- */
-static uint64_t lir_memcpy_inline_limit() {
-    if (BUILD_ARCH == ARCH_ARM64) {
-        return 64;
-    }
-    return UINT64_MAX;
-}
+// a copy larger than this becomes one LIR_OPCODE_MEMCPY that the native stage expands, a smaller one stays a move per word
+#define LIR_MEMCPY_INLINE_LIMIT 64
 
 linked_t *lir_memory_mov(module_t *m, uint64_t size, lir_operand_t *dst, lir_operand_t *src) {
     linked_t *result = linked_new();
@@ -92,7 +84,7 @@ linked_t *lir_memory_mov(module_t *m, uint64_t size, lir_operand_t *dst, lir_ope
         src = temp;
     }
 
-    if (size > lir_memcpy_inline_limit()) {
+    if (size > LIR_MEMCPY_INLINE_LIMIT) {
         // MEMCPY takes both addresses in registers
         if (dst->assert_type != LIR_OPERAND_VAR && dst->assert_type != LIR_OPERAND_REG) {
             lir_operand_t *temp = temp_var_operand(m, type_kind_new(TYPE_ANYPTR));

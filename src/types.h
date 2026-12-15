@@ -546,7 +546,7 @@ typedef enum {
 
     // copy addend (an imm) bytes from the address in second to the address in first, no output. The two areas are
     // either disjoint or the same, the registers of first and second are unchanged afterwards, and it neither calls
-    // nor reaches a safepoint. Only the archs whose lir_memcpy_inline_limit is finite emit it
+    // nor reaches a safepoint. Each native expands it with its reserved scratch registers only
     LIR_OPCODE_MEMCPY,
 
     // Fused Multiply-Add/Subtract (ARM64)
