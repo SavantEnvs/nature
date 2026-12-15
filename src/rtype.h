@@ -884,7 +884,7 @@ static inline rtype_t rtype_tuple(type_t t) {
 }
 
 /**
- * 仅做 reflect, 不写入任何 table 中
+ * 不写入 rtype 注册表，但每次调用都会往 ct_data 追加 gc bits 和字段表，所以只由 ct_register_rtype 调用
  * @param t
  * @return
  */
