@@ -51,3 +51,6 @@ __pycache__/
 
 # Testing artifacts
 Testing/
+
+# local tools, not part of the repo
+tools/
