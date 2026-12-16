@@ -977,8 +977,6 @@ static inline lir_op_t *lir_stack_alloc(closure_t *c, type_t t, lir_operand_t *d
     return lir_op_lea(dst_operand, src_operand);
 }
 
-static inline void lir_stack_poison(module_t *m, type_t t, lir_operand_t *target);
-
 static inline lir_operand_t *global_var_operand(module_t *m, type_t type) {
     assert(type.kind > 0);
 
@@ -1031,7 +1029,6 @@ static inline lir_operand_t *temp_var_operand_with_alloc(module_t *m, type_t typ
             OP_PUSH(lir_rtcall(RT_CALL_GC_MALLOC, target, 1, int_operand(type_hash(type))));
         } else {
             OP_PUSH(lir_stack_alloc(m->current_closure, type, target));
-            lir_stack_poison(m, type, target);
         }
     }
 
@@ -1124,27 +1121,6 @@ static inline lir_operand_t *indirect_addr_operand(module_t *m, type_t type, lir
     addr->type = type;
 
     return operand_new(LIR_OPERAND_INDIRECT_ADDR, addr);
-}
-
-// NAX_STACK_MERGE_POISON=1 fills an aggregate with 0x5a bytes (0x5a5a5a5a words, which the gc takes for no pointer)
-// when it comes to life, so a slot the stack merge pass shared too early shows up as a wrong value instead of the value
-// the earlier occupant happened to leave
-static inline void lir_stack_poison(module_t *m, type_t t, lir_operand_t *target) {
-    char *env = getenv("NAX_STACK_MERGE_POISON");
-    if (!env || !str_equal(env, "1")) {
-        return;
-    }
-
-    int64_t size = t.storage_size;
-    int64_t offset = 0;
-    for (; offset + QWORD <= size; offset += QWORD) {
-        OP_PUSH(lir_op_move(indirect_addr_operand(m, type_kind_new(TYPE_INT64), target, offset),
-                            int_operand(0x5a5a5a5a)));
-    }
-    for (; offset < size; offset += 1) {
-        OP_PUSH(lir_op_move(indirect_addr_operand(m, type_kind_new(TYPE_UINT8), target, offset),
-                            integer_operand(0x5a, TYPE_UINT8)));
-    }
 }
 
 static inline lir_operand_t *unique_var_operand_no_module(module_t *m, type_t type, char *ident) {

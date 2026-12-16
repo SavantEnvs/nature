@@ -1051,7 +1051,6 @@ static lir_operand_t *linear_var_decl(module_t *m, ast_var_decl_t *var_decl) {
         } else {
             // 在没有逃逸分析之前默认直接在栈上分配
             OP_PUSH(lir_stack_alloc(m->current_closure, var_decl->type, target));
-            lir_stack_poison(m, var_decl->type, target);
         }
 
         return target;

@@ -19,9 +19,6 @@
  *   aggregate alive across a loop where no alias is
  * A call only uses its arguments while it runs: a callee keeping the address of a by-value argument after it returns
  * is the use of a dead value, as in C.
- *
- * NAX_STACK_MERGE=0 turns the pass off. NAX_STACK_MERGE_POISON=1 (lir_stack_poison) fills an aggregate when it comes
- * to life, so a life too short shows up as a wrong value.
  */
 
 typedef struct {
@@ -228,9 +225,8 @@ static int64_t layout(int count, merge_item_t *items) {
 
 void stack_merge(closure_t *c) {
     int count = c->stack_aggs->count;
-    char *env = getenv("NAX_STACK_MERGE");
     // an asm body lays out its own slots, #naked and a body that moves sp are asm too
-    if (count < 2 || c->fndef->is_asm || (env && str_equal(env, "0"))) {
+    if (count < 2 || c->fndef->is_asm) {
         return;
     }
 
