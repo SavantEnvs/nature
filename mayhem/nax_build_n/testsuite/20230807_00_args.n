@@ -1,0 +1,9 @@
+import os
+
+fn main() {
+    var args = os.args()
+
+    for int i = 1; i < args.len(); i += 1 {
+        println(args[i])
+    }
+}

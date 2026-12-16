@@ -1,0 +1,18 @@
+import allocator.arena
+
+type foo_t = struct{
+    string a
+    float c
+}
+
+fn main() {
+    var ar = arena.init(4096)
+    defer ar.deinit()
+
+    ptr<bool> b = ar.new(true)
+    var f = ar.new(foo_t{a: 'hello', c: 1.1})
+    println(f.a, f.c)
+
+    println(ar.current.used)
+}
+

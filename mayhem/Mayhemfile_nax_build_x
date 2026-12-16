@@ -1,0 +1,14 @@
+project: savantenvs/nature
+target: nax_build_x
+
+testsuite:
+  - https://$MAYHEM_DOMAIN/$MAYHEM_PROJECT/$MAYHEM_TARGET/testsuite.tar
+  - file://mayhem/nax_build_x/testsuite
+
+cmds:
+  - cmd: /mayhem/nax-afl build --archive -o out @@
+    afl: true
+    timeout: 30
+    env:
+      NAX_ROOT: /mayhem
+      NAX_FUZZ_EXT: x

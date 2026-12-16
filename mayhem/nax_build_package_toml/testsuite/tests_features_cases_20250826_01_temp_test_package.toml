@@ -1,0 +1,9 @@
+name = "temp"
+version = "0.4.0"
+authors = ["weiwenhao <wwhacker@qq.com>"]
+license = "MIT"
+type = "lib"
+
+[links]
+
+[dependencies]

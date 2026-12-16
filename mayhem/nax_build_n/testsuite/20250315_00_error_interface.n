@@ -1,0 +1,14 @@
+pub fn bar():void! {
+    var list = vec<i8>.new(0, 10)
+    var foo = list[11]
+}
+
+pub fn foo():void! {
+    bar()
+}
+
+fn main():void! {
+    foo() catch err {
+        println('catch err:', err)
+    }
+}
