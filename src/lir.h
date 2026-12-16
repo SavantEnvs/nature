@@ -184,8 +184,7 @@ typedef struct {
     int64_t slot;
     uint64_t size;
     type_kind kind;
-    stack_agg_t *agg; // the aggregate this slot lies in, NULL for a slot lir_stack_alloc did not make
-    int64_t agg_offset; // slot - agg->slot, the stack merge pass moves the slot with its aggregate
+    stack_agg_t *agg; // the aggregate lir_stack_alloc made this slot for, NULL for any other slot
 } lir_stack_t;
 
 /**
@@ -968,12 +967,10 @@ static inline lir_op_t *lir_stack_alloc(closure_t *c, type_t t, lir_operand_t *d
 
     lir_operand_t *src_operand = lir_stack_operand(m, -c->stack_offset, size, t.map_imm_kind);
 
-    agg->slot = -c->stack_offset;
     agg->size = align_up(size, POINTER_SIZE);
     agg->type = t;
     agg->id = c->stack_aggs->count;
-    agg->stacks = slice_new();
-    slice_push(agg->stacks, src_operand->value);
+    agg->operand = src_operand;
     slice_push(c->stack_aggs, agg);
     ((lir_stack_t *) src_operand->value)->agg = agg;
 
@@ -1132,13 +1129,9 @@ static inline lir_operand_t *indirect_addr_operand(module_t *m, type_t type, lir
 // NAX_STACK_MERGE_POISON=1 fills an aggregate with 0x5a bytes (0x5a5a5a5a words, which the gc takes for no pointer)
 // when it comes to life, so a slot the stack merge pass shared too early shows up as a wrong value instead of the value
 // the earlier occupant happened to leave
-static inline bool lir_stack_poison_enabled(void) {
-    char *env = getenv("NAX_STACK_MERGE_POISON");
-    return env && str_equal(env, "1");
-}
-
 static inline void lir_stack_poison(module_t *m, type_t t, lir_operand_t *target) {
-    if (!lir_stack_poison_enabled()) {
+    char *env = getenv("NAX_STACK_MERGE_POISON");
+    if (!env || !str_equal(env, "1")) {
         return;
     }
 
@@ -1561,14 +1554,7 @@ static inline int64_t var_stack_slot(closure_t *c, lir_var_t *var) {
 static inline lir_operand_t *lir_stack_offset(module_t *m, lir_operand_t *operand, int64_t offset) {
     assert(operand->assert_type == LIR_OPERAND_STACK);
     lir_stack_t *stack = operand->value;
-    lir_operand_t *result = lir_stack_operand(m, stack->slot + offset, stack->size, 0);
-    lir_stack_t *new_stack = result->value;
-    new_stack->agg = stack->agg;
-    new_stack->agg_offset = stack->agg_offset + offset;
-    if (stack->agg) {
-        slice_push(stack->agg->stacks, new_stack);
-    }
-    return result;
+    return lir_stack_operand(m, stack->slot + offset, stack->size, 0);
 }
 
 /**

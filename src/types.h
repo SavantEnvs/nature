@@ -586,15 +586,14 @@ typedef struct lir_op_t {
     void *raw; // lir_raw_asm_t* of a RAW_ASM op
 } lir_op_t;
 
-// An aggregate lir_stack_alloc puts on the stack. Its LEAs are the only way to its memory, so the stack merge pass
-// (src/register/stack_merge.c) can give aggregates whose lives do not overlap the same slot.
+// An aggregate lir_stack_alloc puts on the stack. Its LEA is the only way to its memory, so the stack merge pass
+// (src/register/stack_merge.c) can give aggregates whose lives do not overlap the same memory.
 typedef struct {
     int id; // index in closure_t.stack_aggs
-    int64_t slot; // the slot lir_stack_alloc gave it, < 0
     int64_t size; // aligned to POINTER_SIZE
     type_t type;
     bool has_ptr;
-    slice_t *stacks; // lir_stack_t*, every operand that lies in the aggregate, the merge moves them all
+    lir_operand_t *operand; // the LIR_OPERAND_STACK of its slot
 } stack_agg_t;
 
 /**
