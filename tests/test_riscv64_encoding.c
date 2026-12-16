@@ -87,6 +87,14 @@ static void test_basic() {
     inst = RISCV64_INST(RV_BNE, RO_REG(S1), RO_REG(T6), RO_IMM(-40));
     TEST_EQ(inst, 0xE3, 0x9C, 0xF4, 0xFD);
 
+    // c.sw keeps bit 2 of the offset in bit 6 and bit 6 in bit 5, as c.lw does (from riscv64 as)
+    inst = RISCV64_INST(RV_SW, RO_REG(S1), RO_INDIRECT(A0, 12, DWORD));
+    TEST_EQ(inst, 0x44, 0xC5);
+    inst = RISCV64_INST(RV_SW, RO_REG(S1), RO_INDIRECT(A0, 64, DWORD));
+    TEST_EQ(inst, 0x24, 0xC1);
+    inst = RISCV64_INST(RV_LW, RO_REG(S1), RO_INDIRECT(A0, 12, DWORD));
+    TEST_EQ(inst, 0x44, 0x45);
+
     inst = RISCV64_INST(RV_BEQ, RO_REG(T0), RO_REG(T1), RO_SYM("end", true, 0, 0));
     TEST_EQ(inst, 0x63, 0x80, 0x62, 0x00);
 

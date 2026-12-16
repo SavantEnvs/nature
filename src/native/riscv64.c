@@ -9,7 +9,7 @@ static slice_t *riscv64_native_block(closure_t *c, basic_block_t *block);
 typedef slice_t *(*riscv64_native_fn)(closure_t *c, lir_op_t *op);
 
 static riscv64_asm_operand_t *riscv64_convert_operand_to_free_reg(lir_op_t *op, slice_t *operations, riscv64_asm_operand_t *source,
-                                                                  bool is_int, uint8_t size);
+                                                                  bool is_int, bool sign, uint8_t size);
 
 /**
  * 分发入口, 基于 op->code 做选择(包含 label code)
@@ -42,6 +42,32 @@ static bool riscv64_is_integer_operand(lir_operand_t *operand) {
 
     // bool 也被当成 int 类型
     return !is_float(lir_operand_type(operand).map_imm_kind);
+}
+
+// riscv64 computes integers in 64 bits only. An add, a shift to the left or a negation leaves bits above the width of a
+// narrow result, and a right shift, a division or a comparison reads them, so the result is extended from its own width
+// in place. A narrow value in a register is always extended, signed ones with their sign and unsigned ones with zeros,
+// as the loads (lw/lwu and the like) do.
+static void riscv64_extend_narrow(lir_op_t *op, slice_t *operations, riscv64_asm_operand_t *result) {
+    if (result->type != RISCV64_ASM_OPERAND_REG || !riscv64_is_integer_operand(op->output)) {
+        return;
+    }
+
+    int64_t size = op->output->size;
+    if (size != BYTE && size != WORD && size != DWORD) {
+        return;
+    }
+
+    bool sign = is_signed(lir_operand_type(op->output).map_imm_kind);
+    riscv64_asm_raw_opcode_t extend;
+    if (size == BYTE) {
+        extend = sign ? RV_SEXT_B : RV_ZEXT_B;
+    } else if (size == WORD) {
+        extend = sign ? RV_SEXT_H : RV_ZEXT_H;
+    } else {
+        extend = sign ? RV_SEXT_W : RV_ZEXT_W;
+    }
+    slice_push(operations, RISCV64_INST(extend, result, result));
 }
 
 /**
@@ -114,7 +140,8 @@ lir_operand_trans_riscv64(closure_t *c, lir_op_t *op, lir_operand_t *operand, sl
 
     // 如果是非 MOVE 指令的第二个操作数且是内存操作数，需要先加载到寄存器
     if (operand->pos == LIR_FLAG_SECOND && lir_is_mem(operand) && op->code != LIR_OPCODE_MOVE) {
-        return riscv64_convert_operand_to_free_reg(op, operations, result, riscv64_is_integer_operand(operand), mem_size);
+        return riscv64_convert_operand_to_free_reg(op, operations, result, riscv64_is_integer_operand(operand),
+                                                   is_signed(lir_operand_type(operand).map_imm_kind), mem_size);
     }
 
     if (result) {
@@ -175,19 +202,19 @@ lir_operand_trans_riscv64(closure_t *c, lir_op_t *op, lir_operand_t *operand, sl
  * 将内存操作数转换为寄存器操作数
  */
 static riscv64_asm_operand_t *riscv64_convert_operand_to_free_reg(lir_op_t *op, slice_t *operations, riscv64_asm_operand_t *source,
-                                                                  bool is_int, uint8_t size) {
+                                                                  bool is_int, bool sign, uint8_t size) {
     riscv64_asm_operand_t *free_reg;
 
     if (is_int) {
         free_reg = RO_REG(T6);
 
-        // 根据大小选择适当的加载指令
+        // 按大小和符号选择加载指令，和 riscv64_native_mov 的加载一致
         if (size == BYTE) {
-            slice_push(operations, RISCV64_INST(RV_LB, free_reg, source));
+            slice_push(operations, RISCV64_INST(sign ? RV_LB : RV_LBU, free_reg, source));
         } else if (size == WORD) {
-            slice_push(operations, RISCV64_INST(RV_LH, free_reg, source));
+            slice_push(operations, RISCV64_INST(sign ? RV_LH : RV_LHU, free_reg, source));
         } else if (size == DWORD) {
-            slice_push(operations, RISCV64_INST(RV_LW, free_reg, source));
+            slice_push(operations, RISCV64_INST(sign ? RV_LW : RV_LWU, free_reg, source));
         } else {
             slice_push(operations, RISCV64_INST(RV_LD, free_reg, source));
         }
@@ -323,6 +350,7 @@ static slice_t *riscv64_native_add(closure_t *c, lir_op_t *op) {
             // 寄存器间加法
             slice_push(operations, RISCV64_INST(RV_ADD, result, left, right));
         }
+        riscv64_extend_narrow(op, operations, result);
     } else {
         // 浮点加法
         if (result->size == DWORD) {
@@ -360,6 +388,7 @@ static slice_t *riscv64_native_sub(closure_t *c, lir_op_t *op) {
             // 寄存器间减法
             slice_push(operations, RISCV64_INST(RV_SUB, result, left, right));
         }
+        riscv64_extend_narrow(op, operations, result);
     } else {
         // 浮点减法
         if (result->size == DWORD) {
@@ -393,6 +422,7 @@ static slice_t *riscv64_native_mul(closure_t *c, lir_op_t *op) {
     // 执行乘法操作
     if (riscv64_is_integer_operand(op->output)) {
         slice_push(operations, RISCV64_INST(RV_MUL, result, left, right));
+        riscv64_extend_narrow(op, operations, result);
     } else {
         // 浮点乘法
         if (result->size == DWORD) {
@@ -432,6 +462,7 @@ static slice_t *riscv64_native_div(closure_t *c, lir_op_t *op) {
             // 无符号除法
             slice_push(operations, RISCV64_INST(RV_DIVU, result, dividend, divisor));
         }
+        riscv64_extend_narrow(op, operations, result);
     } else {
         // 浮点除法
         if (result->size == DWORD) {
@@ -571,6 +602,7 @@ static slice_t *riscv64_native_not(closure_t *c, lir_op_t *op) {
 
     // RISC-V使用XORI指令和-1实现NOT操作
     slice_push(operations, RISCV64_INST(RV_XORI, result, source, RO_IMM(-1)));
+    riscv64_extend_narrow(op, operations, result);
 
     return operations;
 }
@@ -587,6 +619,7 @@ static slice_t *riscv64_native_neg(closure_t *c, lir_op_t *op) {
     if (riscv64_is_integer_operand(op->first)) {
         // RISC-V使用从0减去源值来实现NEG
         slice_push(operations, RISCV64_INST(RV_SUB, result, RO_REG(ZEROREG), source));
+        riscv64_extend_narrow(op, operations, result);
     } else {
         // 浮点取负
         if (source->size == DWORD) {
@@ -638,6 +671,7 @@ static slice_t *riscv64_native_shift(closure_t *c, lir_op_t *op) {
         // 寄存器移位
         slice_push(operations, RISCV64_INST(opcode, result, source, shift_amount));
     }
+    riscv64_extend_narrow(op, operations, result);
 
     return operations;
 }
@@ -1271,31 +1305,10 @@ static slice_t *riscv64_native_lea(closure_t *c, lir_op_t *op) {
         slice_push(operations, RISCV64_INST(RV_LA, result, addr));
     } else if (op->first->assert_type == LIR_OPERAND_STACK ||
                op->first->assert_type == LIR_OPERAND_INDIRECT_ADDR) {
-        // 计算栈变量或间接地址的有效地址
-        reg_t *base = NULL;
-        int64_t offset = 0;
-
-        if (op->first->assert_type == LIR_OPERAND_STACK) {
-            lir_stack_t *stack = op->first->value;
-            base = R_FP;
-            offset = stack->slot;
-        } else {
-            lir_indirect_addr_t *mem = op->first->value;
-            assert(mem->base);
-            assert(mem->base->assert_type == LIR_OPERAND_REG);
-            base = mem->base->value;
-            offset = mem->offset;
-        }
-
-        if (offset >= -2048 && offset <= 2047) {
-            // 偏移量在立即数范围内，直接使用ADDI
-            slice_push(operations, RISCV64_INST(RV_ADDI, result, RO_REG(base), RO_IMM(offset)));
-        } else {
-            // 偏移量超出范围，需要先加载到寄存器
-            riscv64_asm_operand_t *temp_reg = RO_REG(T6);
-            riscv64_mov_imm(op, operations, temp_reg, offset);
-            slice_push(operations, RISCV64_INST(RV_ADD, result, RO_REG(base), temp_reg));
-        }
+        // the operand already holds the address: base + index * scale is in t5, a far offset in t6, and what is left
+        // of the offset fits in 12 bits
+        assert(addr->type == RISCV64_ASM_OPERAND_INDIRECT);
+        slice_push(operations, RISCV64_INST(RV_ADDI, result, RO_REG(addr->indirect.reg), RO_IMM(addr->indirect.offset)));
     }
 
     return operations;
@@ -1319,93 +1332,46 @@ static slice_t *riscv64_native_raw_asm(closure_t *c, lir_op_t *op) {
 }
 
 /**
- * 符号扩展指令(SEXT)
+ * 扩展指令(SEXT/UEXT)：按源操作数的宽度扩展，再按结果自己的类型扩展
  */
-static slice_t *riscv64_native_sext(closure_t *c, lir_op_t *op) {
-    slice_t *operations = slice_new();
-
-    riscv64_asm_operand_t *source = lir_operand_trans_riscv64(c, op, op->first, operations);
-    riscv64_asm_operand_t *result = lir_operand_trans_riscv64(c, op, op->output, operations);
-
-    int64_t result_size = op->output->size;
-    int64_t source_size = op->first->size;
-
-    // 根据源操作数大小选择合适的符号扩展指令
-    if (result_size == BYTE) {
-        slice_push(operations, RISCV64_INST(RV_SEXT_B, result, source));
-    } else if (result_size == DWORD) {
-        slice_push(operations, RISCV64_INST(RV_SEXT_H, result, source));
-    } else if (result_size == QWORD) {
-        slice_push(operations, RISCV64_INST(RV_SEXT_W, result, source));
-    } else {
-        // 其他情况，直接移动
-        slice_push(operations, RISCV64_INST(RV_MV, result, source));
-    }
-
-    return operations;
-}
-
-/**
- * 无符号扩展指令(ZEXT)
- */
-static slice_t *riscv64_native_uext(closure_t *c, lir_op_t *op) {
+static slice_t *riscv64_native_ext(closure_t *c, lir_op_t *op) {
     slice_t *operations = slice_new();
 
     riscv64_asm_operand_t *source = lir_operand_trans_riscv64(c, op, op->first, operations);
     riscv64_asm_operand_t *result = lir_operand_trans_riscv64(c, op, op->output, operations);
 
     int64_t source_size = op->first->size;
-    int64_t result_size = op->output->size;
-
-    if (result_size == BYTE) {
-        slice_push(operations, RISCV64_INST(RV_ZEXT_B, result, source));
-    } else if (result_size == DWORD) {
-        slice_push(operations, RISCV64_INST(RV_ZEXT_H, result, source));
-    } else if (result_size == QWORD) {
-        slice_push(operations, RISCV64_INST(RV_ZEXT_W, result, source));
-    } else {
-        // 其他情况，直接移动
-        slice_push(operations, RISCV64_INST(RV_MV, result, source));
+    bool sign = op->code == LIR_OPCODE_SEXT;
+    riscv64_asm_raw_opcode_t extend = RV_MV;
+    if (source_size == BYTE) {
+        extend = sign ? RV_SEXT_B : RV_ZEXT_B;
+    } else if (source_size == WORD) {
+        extend = sign ? RV_SEXT_H : RV_ZEXT_H;
+    } else if (source_size == DWORD) {
+        extend = sign ? RV_SEXT_W : RV_ZEXT_W;
     }
+    slice_push(operations, RISCV64_INST(extend, result, source));
+    riscv64_extend_narrow(op, operations, result);
 
     return operations;
 }
 
 /**
- * 截断指令(TRUNC)
+ * 截断指令(TRUNC)：保留低位，再按结果自己的类型扩展
  */
 static slice_t *riscv64_native_trunc(closure_t *c, lir_op_t *op) {
     slice_t *operations = slice_new();
 
     assert(op->output->assert_type == LIR_OPERAND_REG || op->first->assert_type == LIR_OPERAND_REG);
+    assert(op->first->size > op->output->size);
 
     riscv64_asm_operand_t *source = lir_operand_trans_riscv64(c, op, op->first, operations);
     riscv64_asm_operand_t *result = lir_operand_trans_riscv64(c, op, op->output, operations);
 
-    // 先将源操作数移动到目标寄存器
     if (result->reg.index != source->reg.index) {
         slice_push(operations, RISCV64_INST(RV_MV, result, source));
     }
-
-    int64_t source_size = op->first->size;
-    int64_t result_size = op->output->size;
-    assert(source_size > result_size); // 确保是截断操作
-    assert(result_size > 0);
-    riscv64_asm_operand_t *temp_reg = RO_REG(r_x31w);
-    temp_reg->size = DWORD;
-    riscv64_asm_operand_t *w_result = RO_REG(reg_select(result->reg.index, TYPE_INT32));
-    riscv64_asm_operand_t *w_source = RO_REG(reg_select(source->reg.index, TYPE_INT32));
-
-    // 根据目标寄存器的大小应用适当的掩码进行截断
-    if (source_size == QWORD && result_size == DWORD) {
-        slice_push(operations, RISCV64_INST(RV_MV, w_result, w_source));
-    } else if (result_size == WORD) {
-        slice_push(operations, RISCV64_INST(RV_LI, temp_reg, RO_IMM(0xFFFF)));
-        slice_push(operations, RISCV64_INST(RV_AND, w_result, w_source, temp_reg));
-    } else if (result_size == BYTE) {
-        slice_push(operations, RISCV64_INST(RV_LI, temp_reg, RO_IMM(0xFF)));
-        slice_push(operations, RISCV64_INST(RV_AND, w_result, w_source, temp_reg));
-    }
+    riscv64_extend_narrow(op, operations, result);
 
     return operations;
 }
@@ -1753,8 +1719,8 @@ static riscv64_native_fn riscv64_native_table[] = {
         [LIR_OPCODE_LEA] = riscv64_native_lea,
 
         // 类型扩展
-        [LIR_OPCODE_UEXT] = riscv64_native_uext,
-        [LIR_OPCODE_SEXT] = riscv64_native_sext,
+        [LIR_OPCODE_UEXT] = riscv64_native_ext,
+        [LIR_OPCODE_SEXT] = riscv64_native_ext,
         [LIR_OPCODE_TRUNC] = riscv64_native_trunc,
         [LIR_OPCODE_FTRUNC] = riscv64_native_ftrunc,
         [LIR_OPCODE_FEXT] = riscv64_native_fext,

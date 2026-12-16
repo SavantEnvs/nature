@@ -184,6 +184,7 @@ typedef struct {
     int64_t slot;
     uint64_t size;
     type_kind kind;
+    stack_agg_t *agg; // the aggregate lir_stack_alloc made this slot for, NULL for any other slot
 } lir_stack_t;
 
 /**
@@ -955,14 +956,24 @@ static inline lir_op_t *lir_stack_alloc(closure_t *c, type_t t, lir_operand_t *d
     if (bit_index_count == 0) {
         bit_index_count = 1;
     }
+    stack_agg_t *agg = NEW(stack_agg_t);
     for (int i = 0; i < bit_index_count; ++i) {
         // ct 阶段读取
         uint8_t *malloc_gc_bits = CTDATA(rtype.malloc_gc_bits_offset);
         bool test = bitmap_test(malloc_gc_bits, i);
         bitmap_grow_set(c->stack_gc_bits, bit_index_end - i, test);
+        agg->has_ptr |= test;
     }
 
     lir_operand_t *src_operand = lir_stack_operand(m, -c->stack_offset, size, t.map_imm_kind);
+
+    agg->size = align_up(size, POINTER_SIZE);
+    agg->type = t;
+    agg->id = c->stack_aggs->count;
+    agg->operand = src_operand;
+    slice_push(c->stack_aggs, agg);
+    ((lir_stack_t *) src_operand->value)->agg = agg;
+
     return lir_op_lea(dst_operand, src_operand);
 }
 

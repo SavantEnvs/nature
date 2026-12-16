@@ -2,6 +2,7 @@
 #include "allocate.h"
 #include "interval.h"
 #include "src/debug/debug.h"
+#include "stack_merge.h"
 
 
 // the label a block jumps to when it holds nothing but its label and that jump, NULL otherwise
@@ -109,10 +110,10 @@ static void linear_posthandle(closure_t *c, slice_t *origin_blocks) {
         linked_node *current = linked_first(block->operations);
         while (current->value != NULL) {
             lir_op_t *op = current->value;
-            // 提取所有 REG 操作数（包含 use 和 def）
-            slice_t *regs = extract_op_operands(op, FLAG(LIR_OPERAND_REG), FLAG(LIR_FLAG_DEF), true);
+            // 提取所有 REG 操作数（包含 use 和 def）。reg_t 由所有函数共享，它的 def/use flag 不能说明本函数是否写了它
+            slice_t *regs = extract_all_operands(op, FLAG(LIR_OPERAND_REG));
             for (int j = 0; j < regs->count; ++j) {
-                reg_t *reg = regs->take[j];
+                reg_t *reg = ((lir_operand_t *) regs->take[j])->value;
                 if (!c->fndef->is_asm) {
                     if ((reg->flag & FLAG(LIR_FLAG_CALLEE_SAVED)) && reg->alloc_id > 0 && !seen[reg->alloc_id]) {
                         seen[reg->alloc_id] = true;
@@ -369,6 +370,9 @@ void reg_alloc(closure_t *c) {
     interval_build(c);
 
     debug_closure_interval(c, "interval_build");
+
+    // aggregates whose lives do not overlap share a slot, the spill slots allocate_walk adds go behind them
+    stack_merge(c);
 
     allocate_walk(c);
 

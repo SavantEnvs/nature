@@ -2007,7 +2007,10 @@ static void linear_select(module_t *m, ast_select_stmt_t *select_stmt) {
         lir_operand_t *recv_target;
         if (select_case->recv_var) {
             recv_target = linear_var_decl(m, select_case->recv_var);
-            OP_PUSH(lir_op_nop_def(recv_target));
+            // a struct var holds the address the runtime writes to, only a scalar var is written by the runtime
+            if (select_case->recv_var->type.storage_kind != STORAGE_KIND_IND) {
+                OP_PUSH(lir_op_nop_def(recv_target));
+            }
         }
 
         // 从 on_call 中提取 chan 参数 mov 到 scase_target 中
@@ -2476,6 +2479,22 @@ static lir_operand_t *linear_binary(module_t *m, ast_expr_t expr, lir_operand_t 
     return target;
 }
 
+// a & or an as anyptr gives the address of the value to code the compiler does not follow, so a stack aggregate it
+// points into keeps its slot for the whole function (see src/register/stack_merge.c). The address is good until the
+// function returns, as in C.
+static void linear_stack_pin(module_t *m, lir_operand_t *operand) {
+    if (operand->assert_type == LIR_OPERAND_INDIRECT_ADDR) {
+        operand = ((lir_indirect_addr_t *) operand->value)->base;
+    }
+
+    if (operand->assert_type != LIR_OPERAND_VAR) {
+        return;
+    }
+
+    lir_var_t *var = operand->value;
+    table_set(m->current_closure->stack_pins, var->old, var);
+}
+
 /**
  * - (1 + 1)
  * NOT first_param => result_target
@@ -2542,6 +2561,8 @@ static lir_operand_t *linear_unary(module_t *m, ast_expr_t expr, lir_operand_t *
 
     // &var
     if (unary_expr->op == AST_OP_LA) {
+        linear_stack_pin(m, first);
+
         // 如果是 stack_type, 则直接移动到 target 即可，src 中存放的已经是一个栈指针了，没有必要再 lea 了
         if (unary_expr->operand.type.storage_kind == STORAGE_KIND_IND) {
             // 必须 move target，这同时也是一个类型转换的过程
@@ -2589,6 +2610,10 @@ static lir_operand_t *linear_unary(module_t *m, ast_expr_t expr, lir_operand_t *
         lir_operand_t *src = first;
         if (expr.type.storage_kind != STORAGE_KIND_IND) {
             src = indirect_addr_operand(m, expr.type, first, 0);
+        } else if (first->assert_type == LIR_OPERAND_SYMBOL_VAR) {
+            // a global holds the pointer, super_move would copy the struct from the global itself
+            src = temp_var_operand(m, unary_expr->operand.type);
+            OP_PUSH(lir_op_move(src, first));
         }
 
         return linear_super_move(m, expr.type, target, src);
@@ -3546,7 +3571,11 @@ static lir_operand_t *linear_as_expr(module_t *m, ast_expr_t expr, lir_operand_t
             lir_operand_t *union_ptr = temp_var_operand(m, type_kind_new(TYPE_ANYPTR));
             OP_PUSH(lir_op_move(union_ptr, src_operand));
 
+            // in .x the any keeps the address of a struct in the union, as a & does
             bool is_x = m->is_x;
+            if (is_x) {
+                linear_stack_pin(m, src_operand);
+            }
             push_rt_call(m, RT_CALL_UNION_TO_ANY, NULL, 3, out_ptr, union_ptr, bool_operand(is_x));
 
             return target;
@@ -3554,6 +3583,10 @@ static lir_operand_t *linear_as_expr(module_t *m, ast_expr_t expr, lir_operand_t
 
         lir_operand_t *any_value;
         if (as_expr->src.type.storage_kind == STORAGE_KIND_IND) {
+            // in .x any_casting keeps the address instead of a copy, as a & does
+            if (m->is_x) {
+                linear_stack_pin(m, src_operand);
+            }
             any_value = temp_var_operand(m, type_kind_new(TYPE_ANYPTR));
             OP_PUSH(lir_op_move(any_value, src_operand)); // mov pointer
         } else {
@@ -3800,6 +3833,10 @@ static lir_operand_t *linear_as_expr(module_t *m, ast_expr_t expr, lir_operand_t
         if (as_expr->src.type.storage_kind == STORAGE_KIND_DIR && as_expr->src.type.storage_size < POINTER_SIZE) {
             push_rt_call(m, RT_CALL_ANYPTR_CASTING, target, 1, src_operand);
         } else {
+            // the address of a stack struct or array, as a & gives it
+            if (as_expr->src.type.storage_kind == STORAGE_KIND_IND) {
+                linear_stack_pin(m, src_operand);
+            }
             OP_PUSH(lir_op_move(target, src_operand));
         }
         return target;

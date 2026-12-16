@@ -586,6 +586,16 @@ typedef struct lir_op_t {
     void *raw; // lir_raw_asm_t* of a RAW_ASM op
 } lir_op_t;
 
+// An aggregate lir_stack_alloc puts on the stack. Its LEA is the only way to its memory, so the stack merge pass
+// (src/register/stack_merge.c) can give aggregates whose lives do not overlap the same memory.
+typedef struct {
+    int id; // index in closure_t.stack_aggs
+    int64_t size; // aligned to POINTER_SIZE
+    type_t type;
+    bool has_ptr;
+    lir_operand_t *operand; // the LIR_OPERAND_STACK of its slot
+} stack_agg_t;
+
 /**
  * 1. cfg 需要专门构造一个结尾 basic block 么，用来处理函数返回值等？其一定位于 blocks[count - 1]
  * 形参有一条专门的指令 lir_formal 编译这条指令的时候处理形参即可
@@ -641,6 +651,8 @@ typedef struct closure_t {
 
     int64_t call_stack_max_offset; // 用于函数调用时需要通过内存进行传递的参数, 多个函数调用取最大栈空间即可
     bitmap_t *stack_gc_bits;
+    slice_t *stack_aggs; // stack_agg_t*, in the order lir_stack_alloc made them
+    table_t *stack_pins; // var ident before ssa -> the var, a & or an as anyptr took the address it points to
 
     // runtime 参数可能保存在 stack 也可能保存在 reg 中。
     // 无论保存在哪里，其都是一个 8byte 的 pointer
