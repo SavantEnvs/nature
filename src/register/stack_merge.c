@@ -65,7 +65,7 @@ static void alias_add(alias_t *alias, lir_var_t *var, merge_item_t *item) {
 
 // the vars whose value the op reads: a var, the vars of a call or a phi, and for a lea the base and index of the
 // address it computes. A var that is only the base of a load or a store gives an address the op reads or writes, not
-// a value the op passes on.
+// a value the op passes on. An ARGS operand is only in an asm body, which the pass leaves alone.
 static void value_vars(lir_operand_t *operand, slice_t *out, bool address) {
     if (!operand) {
         return;
@@ -75,16 +75,6 @@ static void value_vars(lir_operand_t *operand, slice_t *out, bool address) {
         case LIR_OPERAND_VAR:
             slice_push(out, operand->value);
             break;
-        case LIR_OPERAND_ARGS: {
-            slice_t *args = operand->value;
-            for (int i = 0; i < args->count; ++i) {
-                lir_operand_t *arg = args->take[i];
-                if (arg->assert_type == LIR_OPERAND_VAR) {
-                    slice_push(out, arg->value);
-                }
-            }
-            break;
-        }
         case LIR_OPERAND_PHI_BODY:
         case LIR_OPERAND_VARS: {
             slice_t *vars = operand->value;
