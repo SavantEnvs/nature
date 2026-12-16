@@ -2,6 +2,7 @@
 #include "allocate.h"
 #include "interval.h"
 #include "src/debug/debug.h"
+#include "stack_merge.h"
 
 
 // the label a block jumps to when it holds nothing but its label and that jump, NULL otherwise
@@ -369,6 +370,9 @@ void reg_alloc(closure_t *c) {
     interval_build(c);
 
     debug_closure_interval(c, "interval_build");
+
+    // aggregates whose lives do not overlap share a slot, the spill slots allocate_walk adds go behind them
+    stack_merge(c);
 
     allocate_walk(c);
 

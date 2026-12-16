@@ -1,0 +1,1820 @@
+=== test_stack_merge_values
+--- main.n
+fn itos(int n):string {
+    if n == 0 {
+        return '0'
+    }
+    bool neg = n < 0
+    if neg {
+        n = 0 - n
+    }
+    [u8] digits = []
+    for n > 0 {
+        digits.push((48 + n % 10) as u8)
+        n = n / 10
+    }
+    [u8] buf = []
+    if neg {
+        buf.push(45)
+    }
+    for int i = digits.len() - 1; i >= 0; i -= 1 {
+        buf.push(digits[i])
+    }
+    return buf as string
+}
+
+// ---- temps
+// temporaries of one type, one after another: every call result and every by-value argument is a temporary
+type temps_big_t = struct {
+    int id
+    [int;90] data
+    int tail
+}
+
+fn temps_mk(int id):temps_big_t {
+    var b = temps_big_t{id: id, tail: id * 3}
+    for int i = 0; i < 90; i += 1 {
+        b.data[i] = id * 1000 + i
+    }
+    return b
+}
+
+fn temps_sum(temps_big_t b):int {
+    var s = b.id + b.tail
+    for int i = 0; i < 90; i += 1 {
+        s += b.data[i]
+    }
+    return s
+}
+
+fn temps_ok(temps_big_t b, int id):bool {
+    if b.id != id || b.tail != id * 3 {
+        return false
+    }
+    for int i = 0; i < 90; i += 1 {
+        if b.data[i] != id * 1000 + i {
+            return false
+        }
+    }
+    return true
+}
+
+fn temps_add(temps_big_t a, temps_big_t b):temps_big_t {
+    var r = temps_big_t{id: a.id + b.id, tail: a.tail + b.tail}
+    for int i = 0; i < 90; i += 1 {
+        r.data[i] = a.data[i] + b.data[i]
+    }
+    return r
+}
+
+fn temps_big_t.total(self):int {
+    return temps_sum(self)
+}
+
+fn temps_main() {
+    // a long run of temporaries in one statement list
+    int total = 0
+    total += temps_sum(temps_mk(1))
+    total += temps_sum(temps_mk(2))
+    total += temps_sum(temps_mk(3))
+    total += temps_sum(temps_mk(4))
+    total += temps_sum(temps_mk(5))
+    total += temps_sum(temps_mk(6))
+    total += temps_sum(temps_mk(7))
+    total += temps_sum(temps_mk(8))
+    println('sequence', total)
+
+    // nested: the argument temporaries are alive together
+    var n = temps_add(temps_add(temps_mk(1), temps_mk(2)), temps_add(temps_mk(3), temps_add(temps_mk(4), temps_mk(5))))
+    println('nested', n.id, n.tail, n.data[0], n.data[89], temps_sum(n))
+
+    // a field and a method of a temporary
+    println('field', temps_mk(9).data[45], temps_mk(10).tail, temps_mk(11).total())
+
+    // every temporary checked while the next ones are made
+    bool all = true
+    for int i = 0; i < 50; i += 1 {
+        all = all && temps_ok(temps_mk(i), i) && temps_ok(temps_add(temps_mk(i), temps_mk(0)), i) && temps_sum(temps_mk(i)) == temps_sum(temps_mk(i))
+    }
+    println('loop', all)
+
+    // a struct literal as an argument
+    println('literal', temps_sum(temps_big_t{id: 7, tail: 21}), temps_sum(temps_big_t{id: 8}))
+
+    // the same temporaries compared
+    println('compare', temps_sum(temps_mk(12)) == temps_sum(temps_mk(12)), temps_sum(temps_mk(12)) < temps_sum(temps_mk(13)))
+}
+
+// ---- named
+// named locals: some die early, some live to the end, some are reassigned
+
+type named_big_t = struct {
+    int id
+    [int;60] data
+    string name
+}
+
+fn named_mk(int id):named_big_t {
+    var b = named_big_t{id: id, name: 'n' + itos(id)}
+    for int i = 0; i < 60; i += 1 {
+        b.data[i] = id * 100 + i
+    }
+    return b
+}
+
+fn named_check(named_big_t b, int id):string {
+    if b.id != id || b.name != 'n' + itos(id) {
+        return 'bad head ' + itos(b.id)
+    }
+    for int i = 0; i < 60; i += 1 {
+        if b.data[i] != id * 100 + i {
+            return 'bad data ' + itos(i)
+        }
+    }
+    return 'ok'
+}
+
+fn named_main() {
+    var keep = named_mk(1)
+
+    var a = named_mk(2)
+    println('a', named_check(a, 2))
+    var b = named_mk(3)
+    println('b', named_check(b, 3))
+    var c = named_mk(4)
+    println('c', named_check(c, 4))
+    var d = named_mk(5)
+    println('d', named_check(d, 5))
+
+    // keep is read after all of them
+    println('keep', named_check(keep, 1))
+
+    // a copy keeps its value when the source changes
+    var e = keep
+    keep = named_mk(6)
+    println('copy', named_check(e, 1), named_check(keep, 6))
+
+    // reassigned again and again, each value checked
+    var r = named_mk(10)
+    for int i = 11; i < 20; i += 1 {
+        r = named_mk(i)
+        if named_check(r, i) != 'ok' {
+            println('reassign failed', i)
+        }
+    }
+    println('reassign', named_check(r, 19))
+
+    // a value read only at the very end
+    var last = named_mk(30)
+    var x1 = named_mk(31)
+    var x2 = named_mk(32)
+    var x3 = named_mk(33)
+    println('middle', named_check(x1, 31), named_check(x2, 32), named_check(x3, 33))
+    println('last', named_check(last, 30), named_check(e, 1))
+
+    // swap through a temporary
+    var p = named_mk(40)
+    var q = named_mk(41)
+    var t = p
+    p = q
+    q = t
+    println('swap', named_check(p, 41), named_check(q, 40))
+}
+
+// ---- loops
+// loops: a value from before the loop changed in it, values made in the loop body, break, continue, nested loops
+type loops_big_t = struct {
+    int id
+    [int;50] data
+}
+
+fn loops_mk(int id):loops_big_t {
+    var b = loops_big_t{id: id}
+    for int i = 0; i < 50; i += 1 {
+        b.data[i] = id + i
+    }
+    return b
+}
+
+fn loops_sum(loops_big_t b):int {
+    var s = b.id
+    for int i = 0; i < 50; i += 1 {
+        s += b.data[i]
+    }
+    return s
+}
+
+fn loops_main() {
+    // declared before, changed in, read after the loop
+    var acc = loops_mk(0)
+    for int i = 1; i <= 10; i += 1 {
+        var step = loops_mk(i)
+        for int j = 0; j < 50; j += 1 {
+            acc.data[j] += step.data[j]
+        }
+        acc.id += step.id
+    }
+    println('acc', acc.id, acc.data[0], acc.data[49], loops_sum(acc))
+
+    // made in the body, carried to the next round through an outer copy
+    var prev = loops_mk(100)
+    int chain = 0
+    for int i = 0; i < 20; i += 1 {
+        var cur = loops_mk(i)
+        chain += loops_sum(prev) - loops_sum(cur)
+        prev = cur
+    }
+    println('chain', chain, loops_sum(prev))
+
+    // made in the loop and read after a break
+    var found = loops_mk(-1)
+    for int i = 0; i < 100; i += 1 {
+        var cand = loops_mk(i * 7)
+        if loops_sum(cand) > 20000 {
+            found = cand
+            break
+        }
+    }
+    println('break', found.id, loops_sum(found))
+
+    // continue skips the end of the body
+    int odd = 0
+    for int i = 0; i < 30; i += 1 {
+        var v = loops_mk(i)
+        if i % 2 == 0 {
+            continue
+        }
+        var w = loops_mk(i + 1)
+        odd += loops_sum(v) + loops_sum(w)
+    }
+    println('continue', odd)
+
+    // nested loops, each level with its own values
+    int nested = 0
+    for int i = 0; i < 6; i += 1 {
+        var outer = loops_mk(i)
+        for int j = 0; j < 6; j += 1 {
+            var inner = loops_mk(j)
+            nested += loops_sum(outer) * 3 + loops_sum(inner)
+        }
+        nested += outer.data[49]
+    }
+    println('nested', nested)
+
+    // a condition loop and a for-in over values
+    var list = [loops_mk(1), loops_mk(2), loops_mk(3), loops_mk(4)]
+    int in_sum = 0
+    for v in list {
+        var copy = v
+        in_sum += loops_sum(copy) + loops_sum(loops_mk(v.id))
+    }
+    int k = 0
+    var w = loops_mk(5)
+    for k < 5 {
+        w = loops_mk(w.id + 1)
+        k += 1
+    }
+    println('for-in', in_sum, w.id, loops_sum(w))
+
+    // a map of values
+    var m = {'a': loops_mk(1), 'b': loops_mk(2)}
+    m['c'] = loops_mk(3)
+    int map_sum = 0
+    for key, v in m {
+        map_sum += loops_sum(v)
+    }
+    println('map', map_sum, loops_sum(m['b']))
+}
+
+// ---- branches
+// branches: values in if/else arms, match arms, ternaries and early returns
+type branches_big_t = struct {
+    int id
+    [int;40] data
+}
+
+type branches_small_t = struct {
+    int a
+    int b
+}
+
+fn branches_mk(int id):branches_big_t {
+    var b = branches_big_t{id: id}
+    for int i = 0; i < 40; i += 1 {
+        b.data[i] = id * 2 + i
+    }
+    return b
+}
+
+fn branches_sum(branches_big_t b):int {
+    var s = b.id
+    for int i = 0; i < 40; i += 1 {
+        s += b.data[i]
+    }
+    return s
+}
+
+fn branches_pick(int n):branches_big_t {
+    if n < 0 {
+        return branches_mk(-n)
+    }
+    var x = branches_mk(n)
+    if n > 10 {
+        var y = branches_mk(n * 2)
+        return y
+    }
+    return x
+}
+
+fn branches_classify(int n):string {
+    return match n {
+        0 -> 'zero'
+        1 -> 'one'
+        _ -> 'many'
+    }
+}
+
+fn branches_main() {
+    int total = 0
+    for int i = -3; i < 15; i += 1 {
+        branches_big_t v = branches_mk(0)
+        if i % 3 == 0 {
+            var a = branches_mk(i)
+            v = a
+        } else if i % 3 == 1 {
+            var b = branches_mk(i + 100)
+            var c = branches_mk(i + 200)
+            v = branches_sum(b) > branches_sum(c) ? b : c
+        } else {
+            v = branches_pick(i)
+        }
+        total += branches_sum(v)
+    }
+    println('if', total)
+
+    int m = 0
+    for int i = 0; i < 5; i += 1 {
+        var r = match i {
+            0 -> branches_mk(10)
+            1 -> branches_mk(20)
+            _ -> branches_mk(i * 30)
+        }
+        m += branches_sum(r)
+        println(branches_classify(i), r.id)
+    }
+    println('match', m)
+
+    var s1 = branches_small_t{a: 1, b: 2}
+    var s2 = branches_small_t{a: 3, b: 4}
+    var s3 = s1.a > 0 ? s2 : s1
+    println('small', s3.a, s3.b, s1.a + s2.b)
+}
+
+// ---- carry
+// an aggregate whose last use in the text is inside a loop, but whose value is carried to the next iteration
+
+type carry_big_t = struct {
+    int id
+    [int;30] data
+    int tail
+}
+
+int carry_sink = 0
+
+fn carry_mk(int id):carry_big_t {
+    var b = carry_big_t{id: id, tail: id * 3}
+    for int i = 0; i < 30; i += 1 {
+        b.data[i] = id * 100 + i
+    }
+    return b
+}
+
+fn carry_use(carry_big_t b) {
+    carry_sink += b.tail
+}
+
+fn carry_carry_for():int {
+    var acc = carry_mk(0)
+    int seen = 0
+    for int i = 0; i < 6; i += 1 {
+        seen += acc.id * 10 + acc.data[i]
+        acc.id += 1
+        acc.data[i + 1] = acc.data[i] + 1
+        var t = carry_mk(i + 50)
+        carry_use(t)
+        carry_use(carry_mk(i + 60))
+    }
+    return seen
+}
+
+fn carry_carry_while():int {
+    var acc = carry_mk(0)
+    int n = 0
+    int seen = 0
+    for n < 5 {
+        seen += acc.tail
+        acc.tail += 7
+        var t = carry_mk(n + 70)
+        carry_use(t)
+        n += 1
+    }
+    return seen
+}
+
+fn carry_carry_nested():int {
+    var outer = carry_mk(1)
+    int seen = 0
+    for int i = 0; i < 3; i += 1 {
+        var mid = carry_mk(10 + i)
+        for int j = 0; j < 3; j += 1 {
+            seen += outer.data[j] + mid.data[j]
+            outer.data[j] += 1
+            mid.data[j] += 1
+            var t = carry_mk(100 + j)
+            carry_use(t)
+        }
+        var u = carry_mk(200 + i)
+        carry_use(u)
+    }
+    return seen
+}
+
+fn carry_carry_break():int {
+    var acc = carry_mk(5)
+    int seen = 0
+    for int i = 0; i < 100; i += 1 {
+        if i == 4 {
+            break
+        }
+        if i % 2 == 0 {
+            var t = carry_mk(i + 300)
+            carry_use(t)
+            continue
+        }
+        seen += acc.id
+        acc.id += 1
+        var t = carry_mk(i + 400)
+        carry_use(t)
+    }
+    return seen
+}
+
+fn carry_carry_vec():int {
+    var acc = carry_mk(0)
+    int seen = 0
+    for v in [1, 2, 3, 4] {
+        seen += acc.id
+        acc.id += v
+        var t = carry_mk(v + 500)
+        carry_use(t)
+    }
+    return seen
+}
+
+fn carry_main() {
+    println('for', carry_carry_for())
+    println('while', carry_carry_while())
+    println('nested', carry_carry_nested())
+    println('break', carry_carry_break())
+    println('vec', carry_carry_vec())
+}
+
+// ---- interior
+// a field or an element of a temporary is read through an address into it, after more temporaries were made
+
+type interior_inner_t = struct {
+    int a
+    [int;20] v
+    int b
+}
+
+type interior_outer_t = struct {
+    int id
+    interior_inner_t inner
+    [interior_inner_t;2] pair
+    string name
+}
+
+int interior_sink = 0
+
+fn interior_mk_inner(int n):interior_inner_t {
+    var r = interior_inner_t{a: n, b: n * 2}
+    for int i = 0; i < 20; i += 1 {
+        r.v[i] = n * 10 + i
+    }
+    return r
+}
+
+fn interior_mko(int id):interior_outer_t {
+    return interior_outer_t{id: id, inner: interior_mk_inner(id), pair: [interior_mk_inner(id + 100), interior_mk_inner(id + 200)], name: 'o' + itos(id)}
+}
+
+fn interior_sum(interior_inner_t x):int {
+    int s = x.a * 1000 + x.b
+    for int i = 0; i < 20; i += 1 {
+        s += x.v[i]
+    }
+    return s
+}
+
+fn interior_two(interior_inner_t x, interior_inner_t y):string {
+    return itos(interior_sum(x)) + ' ' + itos(interior_sum(y))
+}
+
+fn interior_three(interior_inner_t x, interior_outer_t o, interior_inner_t y):string {
+    return itos(interior_sum(x)) + ' ' + itos(o.id) + ' ' + itos(interior_sum(y)) + ' ' + o.name
+}
+
+fn interior_arr3(int n):[interior_inner_t;3] {
+    return [interior_mk_inner(n), interior_mk_inner(n + 1), interior_mk_inner(n + 2)]
+}
+
+fn interior_main() {
+    // fields of two temporaries of one type as the arguments of one call
+    println('fields', interior_two(interior_mko(1).inner, interior_mko(2).inner))
+    println('pair', interior_two(interior_mko(3).pair[0], interior_mko(4).pair[1]))
+    println('mixed', interior_three(interior_mko(5).inner, interior_mko(6), interior_mko(7).pair[1]))
+
+    // elements of temporary arrays
+    println('elements', interior_two(interior_arr3(10)[2], interior_arr3(20)[0]))
+
+    // a field of a temporary in an expression with more temporaries
+    int total = interior_sum(interior_mko(8).inner) + interior_sum(interior_mko(9).inner) + interior_mko(10).inner.v[19] + interior_arr3(30)[1].v[0]
+    println('expr', total)
+
+    // a string field of a temporary concatenated with others
+    var s = interior_mko(11).name + '-' + interior_mko(12).name + '-' + interior_mko(13).name
+    println('strings', s)
+
+    // a field of a temporary compared with a field of another
+    println('compare', interior_sum(interior_mko(14).inner) < interior_sum(interior_mko(15).inner), interior_mko(16).inner.a == interior_mko(16).inner.a)
+
+    // a field of a temporary kept in a local, then more temporaries
+    var keep = interior_mko(17).pair[1]
+    var other = interior_mko(18)
+    interior_sink += other.id
+    println('kept', interior_sum(keep), interior_sum(interior_mko(19).inner))
+
+    // in a loop
+    int acc = 0
+    for int i = 0; i < 10; i += 1 {
+        acc += interior_sum(interior_mko(i).pair[i % 2]) - interior_sum(interior_mko(i + 1).inner)
+    }
+    println('loop', acc)
+}
+
+fn main() {
+    temps_main()
+    named_main()
+    loops_main()
+    branches_main()
+    carry_main()
+    interior_main()
+}
+
+--- output.txt
+sequence 3272184
+nested 15 45 15000 15445 1370085
+field 9045 30 994049
+loop false
+literal 28 8
+compare true true
+a ok
+b ok
+c ok
+d ok
+keep ok
+copy ok ok
+reassign ok
+middle ok ok ok
+last ok ok
+swap ok ok
+acc 55 55 594 16280
+chain 4131 2194
+break 371 20146
+continue 60465
+nested 195069
+for-in 10820 10 1735
+map 3981 1327
+if 105570
+zero 10
+one 20
+many 60
+many 90
+many 120
+match 28200
+small 3 4 5
+for 165
+while 70
+nested 10827
+break 11
+vec 10
+fields 1392 2594
+pair 123996 245398
+mixed 6200 6 249004 o6
+elements 14614 24230
+expr 21243
+strings o11-o12-o13
+compare true true
+kept 261024 23028
+loop 1790980
+
+=== test_stack_merge_address
+--- main.n
+import libc
+
+fn itos(int n):string {
+    if n == 0 {
+        return '0'
+    }
+    bool neg = n < 0
+    if neg {
+        n = 0 - n
+    }
+    [u8] digits = []
+    for n > 0 {
+        digits.push((48 + n % 10) as u8)
+        n = n / 10
+    }
+    [u8] buf = []
+    if neg {
+        buf.push(45)
+    }
+    for int i = digits.len() - 1; i >= 0; i -= 1 {
+        buf.push(digits[i])
+    }
+    return buf as string
+}
+
+// ---- addr
+// an address taken with & or as anyptr is good until the function returns, as in C. Every case takes the address of
+// a local, makes more locals of the same type after its last direct use, then reads the local through the address.
+
+type addr_big_t = struct {
+    int id
+    [int;40] data
+    int tail
+}
+
+type addr_holder_t = struct {
+    ptr<addr_big_t> p
+    anyptr raw
+}
+
+ptr<addr_big_t> addr_global_p = null
+anyptr addr_global_raw = null
+ptr<int> addr_global_field = null
+int addr_sink = 0
+
+fn addr_mk(int id):addr_big_t {
+    var b = addr_big_t{id: id, tail: id * 3}
+    for int i = 0; i < 40; i += 1 {
+        b.data[i] = id * 100 + i
+    }
+    return b
+}
+
+fn addr_check(addr_big_t b, int id):string {
+    if b.id != id || b.tail != id * 3 {
+        return 'bad head ' + itos(b.id)
+    }
+    for int i = 0; i < 40; i += 1 {
+        if b.data[i] != id * 100 + i {
+            return 'bad data ' + itos(i)
+        }
+    }
+    return 'ok'
+}
+
+fn addr_use(addr_big_t b) {
+    addr_sink += b.tail
+}
+
+fn addr_keep(ptr<addr_big_t> p) {
+    addr_global_p = p
+}
+
+fn addr_keep_raw(anyptr p) {
+    addr_global_raw = p
+}
+
+fn addr_same(ptr<addr_big_t> p):ptr<addr_big_t> {
+    return p
+}
+
+fn addr_big_t.remember(*self) {
+    addr_global_p = self
+}
+
+fn addr_big_t.bump(*self) {
+    self.tail += 1
+    self.data[0] += 1
+}
+
+fn addr_case_global() {
+    var a = addr_mk(1)
+    addr_global_p = &a
+    var x = addr_mk(90)
+    addr_use(x)
+    addr_use(addr_mk(91))
+    var y = addr_mk(92)
+    addr_use(y)
+    println('global', addr_check(*addr_global_p, 1))
+}
+
+fn addr_case_callee_keeps() {
+    var a = addr_mk(2)
+    addr_keep(&a)
+    var x = addr_mk(90)
+    addr_use(x)
+    addr_use(addr_mk(91))
+    println('callee keeps', addr_check(*addr_global_p, 2))
+}
+
+fn addr_case_receiver_keeps() {
+    var a = addr_mk(3)
+    a.remember()
+    var x = addr_mk(90)
+    addr_use(x)
+    addr_use(addr_mk(91))
+    println('receiver keeps', addr_check(*addr_global_p, 3))
+}
+
+fn addr_case_anyptr() {
+    var a = addr_mk(4)
+    addr_keep_raw(a as anyptr)
+    var x = addr_mk(90)
+    addr_use(x)
+    addr_use(addr_mk(91))
+    println('anyptr', addr_check(*(addr_global_raw as ptr<addr_big_t>), 4))
+}
+
+fn addr_case_anyptr_local() {
+    var a = addr_mk(5)
+    anyptr raw = a as anyptr
+    var x = addr_mk(90)
+    addr_use(x)
+    addr_use(addr_mk(91))
+    println('anyptr local', addr_check(*(raw as ptr<addr_big_t>), 5))
+}
+
+fn addr_case_field() {
+    var a = addr_mk(6)
+    addr_global_field = &a.tail
+    ptr<int> elem = &a.data[7]
+    var x = addr_mk(90)
+    addr_use(x)
+    addr_use(addr_mk(91))
+    println('field', *addr_global_field, *elem)
+}
+
+fn addr_case_heap_holder() {
+    var a = addr_mk(7)
+    var h = new addr_holder_t(p = &a, raw = a as anyptr)
+    var x = addr_mk(90)
+    addr_use(x)
+    addr_use(addr_mk(91))
+    println('heap holder', addr_check(*h.p, 7), addr_check(*(h.raw as ptr<addr_big_t>), 7))
+}
+
+fn addr_case_stack_holder() {
+    var a = addr_mk(8)
+    var h = addr_holder_t{p: &a, raw: a as anyptr}
+    var x = addr_mk(90)
+    addr_use(x)
+    addr_use(addr_mk(91))
+    println('stack holder', addr_check(*h.p, 8), addr_check(*(h.raw as ptr<addr_big_t>), 8))
+}
+
+fn addr_case_returned() {
+    var a = addr_mk(9)
+    var p = addr_same(&a)
+    var x = addr_mk(90)
+    addr_use(x)
+    addr_use(addr_mk(91))
+    println('returned', addr_check(*p, 9))
+}
+
+fn addr_case_write_through() {
+    var a = addr_mk(10)
+    ptr<addr_big_t> p = &a
+    var x = addr_mk(90)
+    addr_use(x)
+    addr_use(addr_mk(91))
+    p.tail = 30
+    p.data[3] = 1003
+    var y = addr_mk(92)
+    addr_use(y)
+    println('write through', addr_check(*p, 10))
+}
+
+fn addr_case_ptr_in_vec() {
+    var a = addr_mk(11)
+    var list = [&a]
+    var x = addr_mk(90)
+    addr_use(x)
+    addr_use(addr_mk(91))
+    println('ptr in vec', addr_check(*list[0], 11))
+}
+
+fn addr_case_ptr_in_map() {
+    var a = addr_mk(12)
+    {string:ptr<addr_big_t>} m = {'a': &a}
+    var x = addr_mk(90)
+    addr_use(x)
+    addr_use(addr_mk(91))
+    println('ptr in map', addr_check(*m['a'], 12))
+}
+
+fn addr_case_ptr_in_closure() {
+    var a = addr_mk(13)
+    ptr<addr_big_t> p = &a
+    var f = fn():string {
+        return addr_check(*p, 13)
+    }
+    var x = addr_mk(90)
+    addr_use(x)
+    addr_use(addr_mk(91))
+    println('ptr in closure', f())
+}
+
+fn addr_case_bump() {
+    var a = addr_mk(14)
+    a.bump()
+    a.bump()
+    var x = addr_mk(90)
+    addr_use(x)
+    println('bump', a.tail, a.data[0])
+}
+
+fn addr_case_memcpy() {
+    var src = addr_mk(15)
+    var dst = addr_mk(16)
+    libc.memcpy(dst as anyptr, src as anyptr, @sizeof(addr_big_t))
+    var x = addr_mk(90)
+    addr_use(x)
+    println('memcpy', addr_check(dst, 15))
+
+    var z = addr_big_t{}
+    libc.memcpy(&z as anyptr, &x as anyptr, @sizeof(addr_big_t))
+    addr_use(addr_mk(91))
+    println('memcpy ptr', addr_check(z, 90))
+}
+
+fn addr_case_array_ptr() {
+    [int;48] arr = [0;48]
+    ptr<[int;48]> ap = &arr
+    [int;48] other = [7;48]
+    addr_sink += other[3]
+    for int i = 0; i < 48; i += 1 {
+        ap[i] = i * i
+    }
+    [int;48] other2 = [9;48]
+    addr_sink += other2[5]
+    int sum = 0
+    for int i = 0; i < 48; i += 1 {
+        sum += ap[i]
+    }
+    println('array ptr', sum)
+}
+
+fn addr_case_ptr_loop() {
+    // two locals written and read through pointers that swap every iteration
+    var a = addr_mk(20)
+    var b = addr_mk(0)
+    ptr<addr_big_t> prev = &a
+    ptr<addr_big_t> next = &b
+    int ok = 0
+    for int i = 0; i < 5; i += 1 {
+        *next = addr_mk(21 + i)
+        addr_use(addr_mk(80 + i))
+        if addr_check(*prev, 20 + i) == 'ok' && addr_check(*next, 21 + i) == 'ok' {
+            ok += 1
+        }
+        var t = prev
+        prev = next
+        next = t
+    }
+    println('ptr loop', ok)
+}
+
+fn addr_main() {
+    addr_case_global()
+    addr_case_callee_keeps()
+    addr_case_receiver_keeps()
+    addr_case_anyptr()
+    addr_case_anyptr_local()
+    addr_case_field()
+    addr_case_heap_holder()
+    addr_case_stack_holder()
+    addr_case_returned()
+    addr_case_write_through()
+    addr_case_ptr_in_vec()
+    addr_case_ptr_in_map()
+    addr_case_ptr_in_closure()
+    addr_case_bump()
+    addr_case_memcpy()
+    addr_case_array_ptr()
+    addr_case_ptr_loop()
+}
+
+fn main() {
+    addr_main()
+}
+
+--- output.txt
+global ok
+callee keeps ok
+receiver keeps ok
+anyptr ok
+anyptr local ok
+field 18 607
+heap holder ok ok
+stack holder ok ok
+returned ok
+write through ok
+ptr in vec ok
+ptr in map ok
+ptr in closure ok
+bump 44 1402
+memcpy ok
+memcpy ptr ok
+array ptr 35720
+ptr loop 5
+
+=== test_stack_merge_calls_runtime
+--- main.n
+import co
+import runtime
+
+fn itos(int n):string {
+    if n == 0 {
+        return '0'
+    }
+    bool neg = n < 0
+    if neg {
+        n = 0 - n
+    }
+    [u8] digits = []
+    for n > 0 {
+        digits.push((48 + n % 10) as u8)
+        n = n / 10
+    }
+    [u8] buf = []
+    if neg {
+        buf.push(45)
+    }
+    for int i = digits.len() - 1; i >= 0; i -= 1 {
+        buf.push(digits[i])
+    }
+    return buf as string
+}
+
+// ---- calls
+// aggregates passed to and returned from calls of every shape
+
+type calls_big_t = struct {
+    int id
+    [int;30] data
+    int tail
+}
+
+type calls_small_t = struct {
+    int a
+}
+
+type calls_pair_t = struct {
+    int a
+    int b
+}
+
+type calls_hfa_t = struct {
+    f64 x
+    f64 y
+    f64 z
+}
+
+type calls_mix_t = struct {
+    i8 a
+    i16 b
+    i32 c
+    u8 d
+    f32 e
+}
+
+type calls_named_t = struct {
+    string name
+    [int] list
+    int n
+}
+
+type calls_box_t<T> = struct {
+    T value
+    int n
+}
+
+type calls_shape = interface {
+    fn area():int
+}
+
+type calls_rect_t:calls_shape = struct {
+    int w
+    int h
+    [int;10] pad
+}
+
+fn calls_rect_t.area(self):int {
+    return self.w * self.h
+}
+
+errdef calls_TOO_BIG 'too big'
+
+type calls_bu_t = calls_big_t|int
+
+int calls_sink = 0
+
+fn calls_mk(int id):calls_big_t {
+    var b = calls_big_t{id: id, tail: id * 3}
+    for int i = 0; i < 30; i += 1 {
+        b.data[i] = id * 100 + i
+    }
+    return b
+}
+
+fn calls_check(calls_big_t b, int id):string {
+    if b.id != id || b.tail != id * 3 {
+        return 'bad head ' + itos(b.id)
+    }
+    for int i = 0; i < 30; i += 1 {
+        if b.data[i] != id * 100 + i {
+            return 'bad data ' + itos(i)
+        }
+    }
+    return 'ok'
+}
+
+// the callee changes its copy, the caller's value stays
+fn calls_scribble(calls_big_t b):int {
+    b.id = -1
+    b.tail = -1
+    for int i = 0; i < 30; i += 1 {
+        b.data[i] = -1
+    }
+    return b.id
+}
+
+fn calls_small(calls_small_t s):calls_small_t {
+    return calls_small_t{a: s.a + 1}
+}
+
+fn calls_pair(calls_pair_t p):calls_pair_t {
+    return calls_pair_t{a: p.b, b: p.a}
+}
+
+fn calls_hfa(calls_hfa_t h):calls_hfa_t {
+    return calls_hfa_t{x: h.y, y: h.z, z: h.x}
+}
+
+fn calls_mix(calls_mix_t m):calls_mix_t {
+    return calls_mix_t{a: m.a + 1, b: m.b + 1, c: m.c + 1, d: m.d + 1, e: m.e + 1.0}
+}
+
+// more arguments than registers, aggregates among them
+fn calls_many(calls_big_t a, calls_pair_t b, int c, calls_big_t d, calls_hfa_t e, int f, calls_small_t g, calls_big_t h, int i, int j, calls_pair_t k):int {
+    return a.id + b.a + b.b + c + d.id + (e.x + e.y + e.z) as int + f + g.a + h.id + i + j + k.a + k.b
+}
+
+fn calls_depth(calls_big_t b, int n):calls_big_t {
+    if n == 0 {
+        return b
+    }
+    var next = calls_mk(b.id + 1)
+    var r = calls_depth(next, n - 1)
+    if calls_check(b, b.id) != 'ok' {
+        println('depth broken at', n)
+    }
+    return r
+}
+
+fn calls_add(calls_big_t a, calls_big_t b):calls_big_t {
+    var r = calls_mk(0)
+    r.id = a.id + b.id
+    r.tail = a.tail + b.tail
+    for int i = 0; i < 30; i += 1 {
+        r.data[i] = a.data[i] + b.data[i]
+    }
+    return r
+}
+
+fn calls_big_t.plus(self, int n):calls_big_t {
+    return calls_mk(self.id + n)
+}
+
+fn calls_big_t.get(self):int {
+    return self.id
+}
+
+fn calls_wrap<T>(T v, int n):calls_box_t<T> {
+    return calls_box_t<T>{value: v, n: n}
+}
+
+fn calls_unwrap<T>(calls_box_t<T> b):T {
+    return b.value
+}
+
+fn calls_maybe(int id):calls_big_t! {
+    if id > 100 {
+        throw calls_TOO_BIG
+    }
+    return calls_mk(id)
+}
+
+fn calls_pick(bool first, calls_big_t a, calls_big_t b):calls_big_t {
+    if first {
+        return a
+    }
+    return b
+}
+
+fn calls_mk_named(int n):calls_named_t {
+    var list = [n, n + 1, n + 2]
+    return calls_named_t{name: 'name' + itos(n), list: list, n: n}
+}
+
+fn calls_named_sum(calls_named_t v):int {
+    return v.n + v.list[0] + v.list[1] + v.list[2] + v.name.len()
+}
+
+fn calls_main() {
+    // by value: the callee's changes stay in the callee
+    var a = calls_mk(1)
+    int r = calls_scribble(a)
+    println('by value', r, calls_check(a, 1))
+    r = calls_scribble(calls_mk(2))
+    println('by value temp', r)
+
+    // small, pair, float and mixed structs go in registers
+    var s = calls_small(calls_small(calls_small(calls_small_t{a: 1})))
+    var p = calls_pair(calls_pair(calls_pair(calls_pair_t{a: 1, b: 2})))
+    var h = calls_hfa(calls_hfa(calls_hfa_t{x: 1.5, y: 2.5, z: 3.5}))
+    var m = calls_mix(calls_mix(calls_mix_t{a: 1, b: 2, c: 3, d: 4, e: 5.5}))
+    println('regs', s.a, p.a, p.b, h.x, h.y, h.z, m.a, m.b, m.c, m.d, m.e)
+
+    // many arguments, some through the stack
+    int total = calls_many(calls_mk(1), calls_pair_t{a: 2, b: 3}, 4, calls_mk(5), calls_hfa_t{x: 1.0, y: 2.0, z: 3.0}, 6, calls_small_t{a: 7}, calls_mk(8), 9, 10, calls_pair_t{a: 11, b: 12})
+    println('many', total)
+
+    // nested calls whose arguments are calls
+    var n = calls_add(calls_add(calls_mk(1), calls_mk(2)), calls_add(calls_mk(3), calls_add(calls_mk(4), calls_mk(5))))
+    println('nested', n.id, n.tail, n.data[29])
+
+    // recursion, each frame keeps its own argument
+    var d = calls_depth(calls_mk(10), 20)
+    println('depth', calls_check(d, 30))
+
+    // chained methods that return aggregates
+    int c = calls_mk(1).plus(1).plus(2).plus(3).get()
+    println('chain', c)
+
+    // generics over a big struct and a small one
+    var wb = calls_wrap(calls_mk(40), 1)
+    var ws = calls_wrap(calls_pair_t{a: 4, b: 5}, 2)
+    println('generic', calls_check(calls_unwrap(wb), 40), calls_unwrap(ws).b, wb.n + ws.n)
+
+    // an interface made from a temporary, used after other temporaries
+    calls_shape sh = calls_rect_t{w: 3, h: 4}
+    var t1 = calls_mk(50)
+    calls_sink += t1.id
+    calls_shape sh2 = calls_rect_t{w: 5, h: 6}
+    var t2 = calls_mk(51)
+    calls_sink += t2.id
+    println('interface', sh.area(), sh2.area())
+
+    // any and union made from temporaries
+    any x = calls_mk(60)
+    var t3 = calls_mk(61)
+    calls_sink += t3.id
+    calls_bu_t u = calls_mk(62)
+    var t4 = calls_mk(63)
+    calls_sink += t4.id
+    calls_big_t bx = x as calls_big_t
+    calls_big_t bu = u as calls_big_t
+    println('any union', calls_check(bx, 60), calls_check(bu, 62))
+    if u is calls_big_t {
+        println('union is', calls_check(u as calls_big_t, 62))
+    }
+
+    // errable results, the value and the error
+    var e1 = calls_maybe(70) catch err {
+        println('unexpected', err.msg())
+        calls_mk(0)
+    }
+    var e2 = calls_maybe(700) catch err {
+        println('caught', err.msg())
+        calls_mk(71)
+    }
+    println('errable', calls_check(e1, 70), calls_check(e2, 71))
+
+    // the result picks one of two arguments
+    var q = calls_pick(false, calls_mk(80), calls_mk(81))
+    var q2 = calls_pick(true, calls_mk(82), q)
+    println('pick', calls_check(q, 81), calls_check(q2, 82))
+
+    // structs with heap parts
+    int ns = 0
+    for int i = 0; i < 10; i += 1 {
+        ns += calls_named_sum(calls_mk_named(i))
+    }
+    println('named', ns)
+
+    // a closure that takes and returns aggregates
+    var f = fn(calls_big_t b, int k):calls_big_t {
+        return calls_mk(b.id + k)
+    }
+    var g = f(f(calls_mk(90), 1), 2)
+    println('closure', calls_check(g, 93))
+
+    // a closure that captures an aggregate
+    var cap = calls_mk(95)
+    var getter = fn():int {
+        return cap.id + cap.tail
+    }
+    var t5 = calls_mk(96)
+    calls_sink += t5.id
+    println('capture', getter())
+    println('sink', calls_sink)
+}
+
+// ---- rt
+// aggregates across coroutines, channels, select, defer, collections and gc
+
+type rt_big_t = struct {
+    int id
+    [int;30] data
+    int tail
+}
+
+// same size, pointers in different words: a shared slot must keep both kinds of words scanned
+type rt_ptr_head_t = struct {
+    string s
+    int a
+    int b
+    int c
+}
+
+type rt_ptr_tail_t = struct {
+    int a
+    int b
+    int c
+    string s
+}
+
+// same size again, without pointers
+type rt_plain_t = struct {
+    int a
+    int b
+    int c
+    int d
+}
+
+type rt_heap_t = struct {
+    string name
+    [int] list
+    {string:int} m
+    ref<rt_big_t> r
+}
+
+int rt_sink = 0
+
+fn rt_mk(int id):rt_big_t {
+    var b = rt_big_t{id: id, tail: id * 3}
+    for int i = 0; i < 30; i += 1 {
+        b.data[i] = id * 100 + i
+    }
+    return b
+}
+
+fn rt_check(rt_big_t b, int id):string {
+    if b.id != id || b.tail != id * 3 {
+        return 'bad head ' + itos(b.id)
+    }
+    for int i = 0; i < 30; i += 1 {
+        if b.data[i] != id * 100 + i {
+            return 'bad data ' + itos(i)
+        }
+    }
+    return 'ok'
+}
+
+fn rt_word(int n):string {
+    return 'word-' + itos(n) + '-' + itos(n * 7)
+}
+
+fn rt_mk_heap(int n):rt_heap_t {
+    var r = new rt_big_t(id = n, tail = n * 3)
+    for int i = 0; i < 30; i += 1 {
+        r.data[i] = n * 100 + i
+    }
+    return rt_heap_t{name: rt_word(n), list: [n, n + 1, n + 2], m: {'k': n}, r: r}
+}
+
+fn rt_check_heap(rt_heap_t h, int n):string {
+    if h.name != rt_word(n) || h.list[2] != n + 2 || h.m['k'] != n || h.r.id != n || h.r.data[29] != n * 100 + 29 {
+        return 'bad heap ' + itos(n)
+    }
+    return 'ok'
+}
+
+// collects and allocates while the aggregates of the caller are alive
+fn rt_churn_gc() {
+    runtime.gc()
+    co.sleep(20)
+    [string] trash = []
+    for int i = 0; i < 2000; i += 1 {
+        trash.push(rt_word(i + 100000))
+    }
+    rt_sink += trash.len()
+    runtime.gc()
+    co.sleep(20)
+}
+
+fn rt_worker(rt_big_t b, int k):rt_big_t {
+    co.yield()
+    var r = rt_mk(b.id + k)
+    co.sleep(5)
+    if rt_check(b, b.id) != 'ok' {
+        return rt_mk(-1)
+    }
+    return r
+}
+
+fn rt_case_coroutine() {
+    var futs = vec<ref<future_t<rt_big_t>>>.cap_of(8)
+    for int i = 0; i < 8; i += 1 {
+        futs.push(go rt_worker(rt_mk(i), 100))
+        rt_sink += rt_mk(i + 50).id
+    }
+    int ok = 0
+    for int i = 0; i < 8; i += 1 {
+        var r = futs[i].await() catch e {
+            rt_mk(-2)
+        }
+        if rt_check(r, i + 100) == 'ok' {
+            ok += 1
+        }
+    }
+    println('coroutine', ok)
+}
+
+fn rt_case_yield_live() {
+    // a coroutine yields while its aggregates are alive, others run on the same thread
+    var a = rt_mk(1)
+    co.yield()
+    var b = rt_mk(2)
+    co.sleep(5)
+    var c = rt_mk(3)
+    co.yield()
+    println('yield live', rt_check(a, 1), rt_check(b, 2), rt_check(c, 3))
+}
+
+fn rt_case_channel():void! {
+    var ch = chan<rt_big_t>.new(4)
+    go fn():void! {
+        for int i = 0; i < 6; i += 1 {
+            ch.send(rt_mk(i))
+            rt_sink += rt_mk(i + 70).id
+        }
+    }()
+    int ok = 0
+    for int i = 0; i < 6; i += 1 {
+        var v = ch.recv()
+        var other = rt_mk(i + 80)
+        rt_sink += other.id
+        if rt_check(v, i) == 'ok' {
+            ok += 1
+        }
+    }
+    println('channel', ok)
+
+    // unbuffered: the sender waits until a receiver takes the value
+    var ub = chan<rt_big_t>.new()
+    go fn():void! {
+        ub.send(rt_mk(7))
+        ub.send(rt_mk(8))
+    }()
+    var x = ub.recv()
+    rt_sink += rt_mk(90).id
+    var y = ub.recv()
+    println('unbuffered', rt_check(x, 7), rt_check(y, 8))
+}
+
+fn rt_case_select():void! {
+    var ch1 = chan<rt_big_t>.new(1)
+    var ch2 = chan<rt_big_t>.new(1)
+    var out = chan<rt_big_t>.new(1)
+    ch1.send(rt_mk(1))
+    ch2.send(rt_mk(2))
+    int got = 0
+    for int i = 0; i < 3; i += 1 {
+        select {
+            ch1.on_recv() -> msg {
+                rt_sink += rt_mk(60).id
+                if rt_check(msg, 1) == 'ok' {
+                    got += 1
+                }
+            }
+            ch2.on_recv() -> msg {
+                rt_sink += rt_mk(61).id
+                if rt_check(msg, 2) == 'ok' {
+                    got += 10
+                }
+            }
+            out.on_send(rt_mk(3)) -> {
+                got += 100
+            }
+        }
+    }
+    var o = out.recv()
+    println('select', got, rt_check(o, 3))
+}
+
+fn rt_case_defer():string {
+    var a = rt_mk(1)
+    var log = 'start'
+    defer {
+        println('defer sees', rt_check(a, 1), log)
+    }
+    var b = rt_mk(2)
+    rt_sink += b.id
+    log = 'end'
+    return rt_check(rt_mk(3), 3)
+}
+
+fn rt_case_collections() {
+    var list = vec<rt_big_t>.cap_of(4)
+    for int i = 0; i < 6; i += 1 {
+        list.push(rt_mk(i))
+        var t = rt_mk(i + 40)
+        rt_sink += t.id
+    }
+    {int:rt_big_t} m = {}
+    for int i = 0; i < 6; i += 1 {
+        m[i] = rt_mk(i + 10)
+        rt_sink += rt_mk(i + 50).id
+    }
+    int ok = 0
+    for int i = 0; i < 6; i += 1 {
+        if rt_check(list[i], i) == 'ok' && rt_check(m[i], i + 10) == 'ok' {
+            ok += 1
+        }
+    }
+    int iter = 0
+    for v in list {
+        var t = rt_mk(v.id + 20)
+        if rt_check(v, t.id - 20) == 'ok' {
+            iter += 1
+        }
+    }
+    for k, v in m {
+        var t = rt_mk(k + 30)
+        if rt_check(v, k + 10) == 'ok' && rt_check(t, k + 30) == 'ok' {
+            iter += 1
+        }
+    }
+    println('collections', ok, iter)
+}
+
+fn rt_case_arrays() {
+    // a stack array of structs, and arrays larger than a page
+    [rt_big_t;4] arr = [rt_mk(1), rt_mk(2), rt_mk(3), rt_mk(4)]
+    var t = rt_mk(5)
+    rt_sink += t.id
+    [int;1024] large = [0;1024]
+    for int i = 0; i < 1024; i += 1 {
+        large[i] = i
+    }
+    [int;1024] large2 = [1;1024]
+    rt_sink += large2[1000]
+    int s = 0
+    for int i = 0; i < 1024; i += 1 {
+        s += large[i]
+    }
+    println('arrays', rt_check(arr[0], 1), rt_check(arr[3], 4), s)
+}
+
+fn rt_case_gc() {
+    // pointer aggregates whose lives do not overlap, then a collection while the last ones are alive
+    var h1 = rt_ptr_head_t{s: rt_word(1), a: 1, b: 2, c: 3}
+    rt_sink += h1.s.len()
+    var t1 = rt_ptr_tail_t{a: 1, b: 2, c: 3, s: rt_word(2)}
+    rt_sink += t1.s.len()
+    var p1 = rt_plain_t{a: 1, b: 2, c: 3, d: 4}
+    rt_sink += p1.d
+
+    var t2 = rt_ptr_tail_t{a: 4, b: 5, c: 6, s: rt_word(3)}
+    var h2 = rt_ptr_head_t{s: rt_word(4), a: 4, b: 5, c: 6}
+    var hp = rt_mk_heap(5)
+    rt_churn_gc()
+    println('gc', t2.s == rt_word(3), h2.s == rt_word(4), rt_check_heap(hp, 5))
+
+    // the same in a loop, each iteration has new aggregates and a collection
+    int ok = 0
+    for int i = 0; i < 5; i += 1 {
+        var x = rt_mk_heap(i)
+        rt_sink += x.list.len()
+        var y = rt_ptr_tail_t{a: i, b: i, c: i, s: rt_word(i + 20)}
+        var z = rt_mk_heap(i + 10)
+        if i == 2 {
+            rt_churn_gc()
+        }
+        if rt_check_heap(z, i + 10) == 'ok' && y.s == rt_word(i + 20) {
+            ok += 1
+        }
+    }
+    println('gc loop', ok)
+}
+
+fn rt_main():void! {
+    rt_case_coroutine()
+    rt_case_yield_live()
+    rt_case_channel()
+    rt_case_select()
+    println('defer result', rt_case_defer())
+    rt_case_collections()
+    rt_case_arrays()
+    rt_case_gc()
+    println('sink', rt_sink > 0)
+}
+
+// ---- select
+// select cases keep the address of their messages in memory until the runtime takes them
+
+type select_big_t = struct {
+    int id
+    [int;30] data
+    int tail
+}
+
+fn select_mk(int id):select_big_t {
+    var b = select_big_t{id: id, tail: id * 3}
+    for int i = 0; i < 30; i += 1 {
+        b.data[i] = id * 100 + i
+    }
+    return b
+}
+
+fn select_check(select_big_t b, int id):string {
+    if b.id != id || b.tail != id * 3 {
+        return 'bad head ' + itos(b.id)
+    }
+    for int i = 0; i < 30; i += 1 {
+        if b.data[i] != id * 100 + i {
+            return 'bad data ' + itos(i)
+        }
+    }
+    return 'ok'
+}
+
+fn select_main():void! {
+    var a = chan<select_big_t>.new(1)
+    var b = chan<select_big_t>.new(1)
+    var c = chan<select_big_t>.new(1)
+    var d = chan<select_big_t>.new(1)
+    var r1 = chan<select_big_t>.new(1)
+    var r2 = chan<select_big_t>.new(1)
+    r1.send(select_mk(7))
+    r2.send(select_mk(8))
+
+    // several sends and receives in one select, every message a temporary of one type
+    {string:string} log = {}
+    for int i = 0; i < 6; i += 1 {
+        select {
+            a.on_send(select_mk(1)) -> {
+                log['a'] = 'sent'
+            }
+            b.on_send(select_mk(2)) -> {
+                log['b'] = 'sent'
+            }
+            c.on_send(select_mk(3)) -> {
+                log['c'] = 'sent'
+            }
+            d.on_send(select_mk(4)) -> {
+                log['d'] = 'sent'
+            }
+            r1.on_recv() -> m1 {
+                log['r1'] = select_check(m1, 7)
+            }
+            r2.on_recv() -> m2 {
+                log['r2'] = select_check(m2, 8)
+            }
+        }
+    }
+    println('cases', log['a'], log['b'], log['c'], log['d'], log['r1'], log['r2'])
+    println('a', select_check(a.recv(), 1))
+    println('b', select_check(b.recv(), 2))
+    println('c', select_check(c.recv(), 3))
+    println('d', select_check(d.recv(), 4))
+}
+
+fn main():void! {
+    calls_main()
+    rt_main()
+    select_main()
+}
+
+--- output.txt
+by value -1 ok
+by value temp -1
+regs 4 2 1 3.500000 1.500000 2.500000 3 4 5 6 7.500000
+many 84
+nested 15 45 1645
+depth ok
+chain 7
+generic ok 5 3
+interface 12 30
+any union ok ok
+union is ok
+caught too big
+errable ok ok
+pick ok ok
+named 260
+closure ok
+capture 380
+sink 321
+coroutine 8
+yield live ok ok ok
+channel 6
+unbuffered ok ok
+select 111 ok
+defer sees ok end
+defer result ok
+collections 6 12
+arrays ok ok 523776
+gc true true ok
+gc loop 5
+sink true
+cases sent sent sent sent ok ok
+a ok
+b ok
+c ok
+d ok
+
+=== test_stack_merge_x
+--- main.x
+// in .x an any made from a struct keeps the address of the struct instead of a copy, as a & does
+type big_t = struct {
+    int id
+    [int;20] data
+}
+
+type pair_t = struct {
+    int a
+    int b
+}
+
+type u_t = big_t|int
+
+int sink = 0
+
+fn mk(int id):big_t {
+    var b = big_t{id: id}
+    for int i = 0; i < 20; i += 1 {
+        b.data[i] = id * 100 + i
+    }
+    return b
+}
+
+fn ok(big_t b, int id):bool {
+    if b.id != id {
+        return false
+    }
+    for int i = 0; i < 20; i += 1 {
+        if b.data[i] != id * 100 + i {
+            return false
+        }
+    }
+    return true
+}
+
+fn use(big_t b) {
+    sink += b.id
+}
+
+fn main() {
+    // an any of a temporary, read after more temporaries of the same type
+    any a = mk(1)
+    var x = mk(2)
+    use(x)
+    use(mk(3))
+    println('any', ok(a as big_t, 1))
+
+    // an any of a union holding a struct
+    u_t u = mk(4)
+    any au = u
+    use(mk(5))
+    var y = mk(6)
+    use(y)
+    println('union any', ok(au as big_t, 4))
+
+    // println takes its arguments as anys
+    var pr = pair_t{a: 9, b: 10}
+    println('first', mk(7).id, 'second', mk(8).id, pr.b)
+    println('sink', sink)
+}
+
+--- output.txt
+any true
+union any true
+first 7 second 8 10
+sink 16
+
+=== test_stack_merge_frame
+--- main.n
+// temporaries whose lives do not overlap share a slot: the frame of temps holds a few of them, not all 40
+type big_t = struct {
+    int id
+    [int;96] data
+    int tail
+}
+
+fn mk(int id):big_t {
+    var b = big_t{id: id, tail: id * 3}
+    for int i = 0; i < 96; i += 1 {
+        b.data[i] = id + i
+    }
+    return b
+}
+
+fn total(big_t b):int {
+    int s = b.id + b.tail
+    for int i = 0; i < 96; i += 1 {
+        s += b.data[i]
+    }
+    return s
+}
+
+// the address of a local of a callee, a frame below the caller
+fn below():int {
+    int x = 0
+    ptr<int> p = &x
+    return p as anyptr as int
+}
+
+fn temps(ptr<int> sum):int {
+    int s = 0
+    s += total(mk(1))
+    s += total(mk(2))
+    s += total(mk(3))
+    s += total(mk(4))
+    s += total(mk(5))
+    s += total(mk(6))
+    s += total(mk(7))
+    s += total(mk(8))
+    s += total(mk(9))
+    s += total(mk(10))
+    s += total(mk(11))
+    s += total(mk(12))
+    s += total(mk(13))
+    s += total(mk(14))
+    s += total(mk(15))
+    s += total(mk(16))
+    s += total(mk(17))
+    s += total(mk(18))
+    s += total(mk(19))
+    s += total(mk(20))
+    s += total(mk(21))
+    s += total(mk(22))
+    s += total(mk(23))
+    s += total(mk(24))
+    s += total(mk(25))
+    s += total(mk(26))
+    s += total(mk(27))
+    s += total(mk(28))
+    s += total(mk(29))
+    s += total(mk(30))
+    s += total(mk(31))
+    s += total(mk(32))
+    s += total(mk(33))
+    s += total(mk(34))
+    s += total(mk(35))
+    s += total(mk(36))
+    s += total(mk(37))
+    s += total(mk(38))
+    s += total(mk(39))
+    s += total(mk(40))
+    *sum = s
+    return below()
+}
+
+fn main() {
+    int base = below()
+    int sum = 0
+    int inner = temps(&sum)
+    int frame = base - inner
+    println('sum', sum)
+    println('frame below 8k', frame > 0 && frame < 8192)
+}
+
+--- output.txt
+sum 264400
+frame below 8k true
